@@ -21,6 +21,7 @@
 [ext_resource type="Script" uid="uid://bsdha2sgursyu" path="res://scripts/audio_manager.gd" id="19_necax"]
 [ext_resource type="Script" uid="uid://0ym5pfoqi7ac" path="res://scripts/enemy_wave_manager.gd" id="20_r4lks"]
 [ext_resource type="Script" uid="uid://d24a5a5mwjhgh" path="res://scripts/escape_manager.gd" id="21_pg34l"]
+[ext_resource type="Script" uid="uid://8jvs2pbbxjty" path="res://scripts/sound_library.gd" id="22_m4h2d"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_hujxm"]
 shader = ExtResource("2_hujxm")
@@ -246,3 +247,6 @@ script = ExtResource("20_r4lks")
 
 [node name="EscapeManager" type="Node" parent="." unique_id=1113700429]
 script = ExtResource("21_pg34l")
+
+[node name="SoundLibrary" type="Node" parent="." unique_id=180736251]
+script = ExtResource("22_m4h2d")
