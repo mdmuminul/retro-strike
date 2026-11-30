@@ -15,6 +15,7 @@
 [ext_resource type="FontFile" uid="uid://oyusilc8p1j8" path="res://assets/fonts/ARCADECLASSIC.TTF" id="12_th5th"]
 [ext_resource type="Texture2D" uid="uid://d0iuyx6jj847d" path="res://assets/ui/heart.png" id="13_7smn1"]
 [ext_resource type="Script" uid="uid://dn7lndnspbwwc" path="res://scripts/sound_effects.gd" id="15_raeie"]
+[ext_resource type="Script" uid="uid://clmn16srv4gnn" path="res://scripts/menu_animation.gd" id="16_hxu8e"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_hujxm"]
 shader = ExtResource("2_hujxm")
@@ -222,3 +223,6 @@ one_shot = true
 
 [node name="SoundEffects" type="Node" parent="." unique_id=64864067]
 script = ExtResource("15_raeie")
+
+[node name="MenuAnimation" type="Node2D" parent="." unique_id=728237585]
+script = ExtResource("16_hxu8e")
