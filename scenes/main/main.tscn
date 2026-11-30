@@ -11,11 +11,12 @@
 [ext_resource type="Script" uid="uid://dst2syhqkwgr8" path="res://scripts/mobile_controls.gd" id="8_a8run"]
 [ext_resource type="Texture2D" uid="uid://cu6k4dn8ictro" path="res://assets/backgrounds/Joystickbase_r.png" id="8_b1x3f"]
 [ext_resource type="Texture2D" uid="uid://ufaivvwij0ri" path="res://assets/backgrounds/joystick_knob_r.png" id="9_a8run"]
-[ext_resource type="Texture2D" uid="uid://v4esqbvus5y1" path="res://assets/backgrounds/bullet_r.png" id="12_blune"]
 [ext_resource type="FontFile" uid="uid://oyusilc8p1j8" path="res://assets/fonts/ARCADECLASSIC.TTF" id="12_th5th"]
 [ext_resource type="Texture2D" uid="uid://d0iuyx6jj847d" path="res://assets/ui/heart.png" id="13_7smn1"]
+[ext_resource type="Texture2D" uid="uid://dimphbdksrlom" path="res://assets/backgrounds/ammo_icon.png" id="14_nvumn"]
 [ext_resource type="Script" uid="uid://dn7lndnspbwwc" path="res://scripts/sound_effects.gd" id="15_raeie"]
 [ext_resource type="Script" uid="uid://clmn16srv4gnn" path="res://scripts/menu_animation.gd" id="16_hxu8e"]
+[ext_resource type="Script" uid="uid://pgyjabpja2f4" path="res://scripts/gameplay_visuals.gd" id="17_nvumn"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_hujxm"]
 shader = ExtResource("2_hujxm")
@@ -30,8 +31,6 @@ shader = ExtResource("2_hujxm")
 shader_parameter/blur_amount = 2.9690001410275
 
 [sub_resource type="SystemFont" id="SystemFont_i4fta"]
-
-[sub_resource type="SystemFont" id="SystemFont_io5cw"]
 
 [node name="Main" type="Node2D" unique_id=1247113335]
 script = ExtResource("1_ouso4")
@@ -203,19 +202,21 @@ offset_left = 645.0
 offset_top = 7.0
 offset_right = 834.0
 offset_bottom = 48.0
-theme_override_constants/separation = 6
+theme_override_constants/separation = 5
+accessibility_region = true
 
 [node name="AmmoIcon" type="TextureRect" parent="UI/AmmoContainer" unique_id=1106042196]
-custom_minimum_size = Vector2(24, 24)
+custom_minimum_size = Vector2(44, 20)
 layout_mode = 2
-texture = ExtResource("12_blune")
+texture = ExtResource("14_nvumn")
 expand_mode = 1
 stretch_mode = 5
 
 [node name="AmmoLabel" type="Label" parent="UI/AmmoContainer" unique_id=525725720]
 layout_mode = 2
-theme_override_fonts/font = SubResource("SystemFont_io5cw")
-text = "20/25"
+theme_override_fonts/font = ExtResource("12_th5th")
+theme_override_font_sizes/font_size = 20
+text = "25"
 
 [node name="EnemySpawnTimer" type="Timer" parent="." unique_id=1437888925]
 wait_time = 1.5
@@ -226,3 +227,6 @@ script = ExtResource("15_raeie")
 
 [node name="MenuAnimation" type="Node2D" parent="." unique_id=728237585]
 script = ExtResource("16_hxu8e")
+
+[node name="GameplayVisuals" type="Node2D" parent="." unique_id=2028067791]
+script = ExtResource("17_nvumn")

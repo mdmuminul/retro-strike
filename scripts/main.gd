@@ -9,16 +9,21 @@ enum GameState {
 
 const SAVE_PATH = "user://retro_strike.cfg"
 
-# Allows Restart to skip the main menu
 static var restart_directly: bool = false
 
-# Difficulty settings
+# =====================================
+# GAME SETTINGS
+# =====================================
+
 @export var points_per_level: int = 150
 @export var max_difficulty: int = 5
 @export var speed_increase: float = 0.15
 
-# HUD settings
 @export var hud_height: float = 68.0
+
+# =====================================
+# NODE REFERENCES
+# =====================================
 
 @onready var enemy_spawn_timer: Timer = $EnemySpawnTimer
 @onready var player = $Player
@@ -49,6 +54,10 @@ var enemy_scene = preload(
 	"res://scenes/enemy/enemy.tscn"
 )
 
+# =====================================
+# GAME VARIABLES
+# =====================================
+
 var state: GameState = GameState.MENU
 
 var score: int = 0
@@ -60,7 +69,10 @@ var sound_enabled: bool = true
 var previous_difficulty: int = 0
 var notification_remaining: float = 0.0
 
-# Automatically generated UI
+# =====================================
+# GENERATED UI
+# =====================================
+
 var reload_bar: ProgressBar
 var pause_button: Button
 var difficulty_label: Label
@@ -72,6 +84,10 @@ var menu_info: Label
 var menu_action_button: Button
 var menu_sound_button: Button
 
+# Pause and Play icon textures
+var pause_icon: ImageTexture
+var play_icon: ImageTexture
+
 
 # =====================================
 # INITIALIZATION
@@ -79,42 +95,49 @@ var menu_sound_button: Button
 
 func _ready():
 
-	# Main must receive input even while paused
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
-	# World objects should stop during pause
+	# Freeze gameplay objects during pause
 	for child in get_children():
 		child.process_mode = Node.PROCESS_MODE_PAUSABLE
 
-	# UI must remain interactive during pause
+	# Keep UI interactive while paused
 	ui.process_mode = Node.PROCESS_MODE_ALWAYS
 
-	# Allow short sound effects to finish
+	# Sound effects
 	if sound_effects != null:
+
 		sound_effects.process_mode = Node.PROCESS_MODE_ALWAYS
 
 		if not sound_effects.has_method("play_effect"):
+
 			push_warning(
 				"SoundEffects script is not attached correctly."
 			)
 
-	# Configure enemy spawning
+	# Configure enemy spawn timer
 	enemy_spawn_timer.stop()
 	enemy_spawn_timer.one_shot = true
 	enemy_spawn_timer.autostart = false
 
 	if not enemy_spawn_timer.timeout.is_connected(_spawn_enemy):
+
 		enemy_spawn_timer.timeout.connect(_spawn_enemy)
 
 	if not restart_button.pressed.is_connected(_restart_game):
+
 		restart_button.pressed.connect(_restart_game)
 
 	player.shot_fired.connect(_on_player_shot)
 
-	# Load saved high score and sound setting
+	# Generate control icons
+	pause_icon = create_control_icon(false)
+	play_icon = create_control_icon(true)
+
+	# Load saved settings
 	load_settings()
 
-	# Build new UI elements
+	# Generate interface
 	create_hud_background()
 	create_reload_bar()
 	create_pause_button()
@@ -125,16 +148,25 @@ func _ready():
 
 	update_ui()
 
-	# Restart goes directly into gameplay
+	# Restart directly into gameplay
 	if restart_directly:
+
 		restart_directly = false
 		_start_game()
+
 	else:
+
 		show_main_menu()
 
 
+# =====================================
+# FRAME UPDATE
+# =====================================
+
 func _process(delta):
+
 	if state != GameState.PLAYING:
+
 		reload_bar.hide()
 		return
 
@@ -142,13 +174,20 @@ func _process(delta):
 
 	# Difficulty notification countdown
 	if notification_remaining > 0.0:
+
 		notification_remaining -= delta
 
 		if notification_remaining <= 0.0:
+
 			difficulty_label.hide()
 
 
+# =====================================
+# KEYBOARD INPUT
+# =====================================
+
 func _input(event):
+
 	if event is InputEventKey:
 
 		if event.pressed and not event.echo:
@@ -156,19 +195,22 @@ func _input(event):
 			if event.keycode == KEY_ESCAPE:
 
 				if state == GameState.PLAYING:
+
 					pause_game()
 
 				elif state == GameState.PAUSED:
+
 					resume_game()
 
 				else:
+
 					return
 
 				get_viewport().set_input_as_handled()
 
 
 # =====================================
-# GAME STATE MANAGEMENT
+# MAIN MENU
 # =====================================
 
 func show_main_menu():
@@ -193,16 +235,24 @@ func show_main_menu():
 		+ "ESC - Pause"
 	)
 
+	# Keep text on the main menu Start button
 	menu_action_button.text = "START GAME"
+	menu_action_button.icon = null
+	menu_action_button.tooltip_text = "Start Game"
 
 	update_sound_button()
 
 	menu_overlay.show()
+
 	pause_button.hide()
 	game_over_panel.hide()
 
 	get_tree().paused = true
 
+
+# =====================================
+# START GAME
+# =====================================
 
 func _start_game():
 
@@ -212,12 +262,19 @@ func _start_game():
 
 	menu_overlay.hide()
 	game_over_panel.hide()
+
+	pause_button.icon = pause_icon
+	pause_button.tooltip_text = "Pause Game (ESC)"
 	pause_button.show()
 
 	get_tree().paused = false
 
 	_set_random_spawn_time()
 
+
+# =====================================
+# PAUSE GAME
+# =====================================
 
 func pause_game():
 
@@ -237,18 +294,40 @@ func pause_game():
 
 	menu_info.text = (
 		"Game temporarily paused.\n"
-		+ "Press ESC or Resume Game to continue."
+		+ "Press ESC or the Play button to continue."
 	)
 
-	menu_action_button.text = "RESUME GAME"
+	# Display Play icon instead of Resume text
+	menu_action_button.text = ""
+	menu_action_button.icon = play_icon
+
+	menu_action_button.icon_alignment = (
+		HORIZONTAL_ALIGNMENT_CENTER
+	)
+
+	menu_action_button.expand_icon = true
+
+	menu_action_button.add_theme_constant_override(
+		"icon_max_width",
+		28
+	)
+
+	menu_action_button.tooltip_text = (
+		"Resume Game (ESC)"
+	)
 
 	update_sound_button()
 
 	menu_overlay.show()
+
 	pause_button.hide()
 
 	get_tree().paused = true
 
+
+# =====================================
+# RESUME GAME
+# =====================================
 
 func resume_game():
 
@@ -260,6 +339,10 @@ func resume_game():
 	player.can_control = true
 
 	menu_overlay.hide()
+
+	pause_button.icon = pause_icon
+	pause_button.tooltip_text = "Pause Game (ESC)"
+
 	pause_button.show()
 
 	get_tree().paused = false
@@ -268,9 +351,11 @@ func resume_game():
 func _on_menu_action():
 
 	if state == GameState.MENU:
+
 		_start_game()
 
 	elif state == GameState.PAUSED:
+
 		resume_game()
 
 
@@ -387,7 +472,7 @@ func check_difficulty_change():
 
 
 # =====================================
-# SCORING AND PLAYER DAMAGE
+# ENEMY DESTRUCTION AND SCORE
 # =====================================
 
 func _on_enemy_destroyed(points, enemy):
@@ -397,7 +482,7 @@ func _on_enemy_destroyed(points, enemy):
 
 	score += points
 
-	# Save new personal high score
+	# Save new high score
 	if score > best_score:
 
 		best_score = score
@@ -408,7 +493,7 @@ func _on_enemy_destroyed(points, enemy):
 
 	check_difficulty_change()
 
-	# Existing explosion effect
+	# Create enemy explosion
 	create_explosion(
 		enemy.global_position,
 		points
@@ -417,12 +502,16 @@ func _on_enemy_destroyed(points, enemy):
 	play_sound("explosion")
 
 
+# =====================================
+# PLAYER DAMAGE
+# =====================================
+
 func _on_enemy_hit_player():
 
 	if state != GameState.PLAYING:
 		return
 
-	# Temporary damage protection
+	# Temporary invulnerability
 	if not player.try_take_hit():
 		return
 
@@ -436,8 +525,13 @@ func _on_enemy_hit_player():
 	update_ui()
 
 	if lives <= 0:
+
 		end_game()
 
+
+# =====================================
+# SCORE AND HEART DISPLAY
+# =====================================
 
 func update_ui():
 
@@ -487,7 +581,7 @@ func create_hud_background():
 	background.offset_top = 0.0
 	background.offset_bottom = hud_height
 
-	# Improve score readability
+	# Score outline
 	score_label.add_theme_color_override(
 		"font_outline_color",
 		Color.BLACK
@@ -498,7 +592,7 @@ func create_hud_background():
 		4
 	)
 
-	# Improve ammo readability
+	# Ammunition outline
 	ammo_label.add_theme_color_override(
 		"font_outline_color",
 		Color.BLACK
@@ -531,7 +625,6 @@ func create_reload_bar():
 		Control.MOUSE_FILTER_IGNORE
 	)
 
-	# Dark background
 	var bar_background := make_style_box(
 		Color("#263448"),
 		Color("#41566F"),
@@ -539,7 +632,6 @@ func create_reload_bar():
 		1
 	)
 
-	# Cyan progress fill
 	var bar_fill := make_style_box(
 		Color("#4BE0FF"),
 		Color("#4BE0FF"),
@@ -575,7 +667,7 @@ func update_reload_bar():
 
 		var ammo_rect := ammo_container.get_global_rect()
 
-		# Position directly below the ammo display
+		# Position below ammunition display
 		reload_bar.position = Vector2(
 			ammo_rect.position.x,
 			ammo_rect.end.y + 4.0
@@ -589,11 +681,12 @@ func update_reload_bar():
 		reload_bar.show()
 
 	else:
+
 		reload_bar.hide()
 
 
 # =====================================
-# PAUSE BUTTON
+# PAUSE BUTTON WITH ICON
 # =====================================
 
 func create_pause_button():
@@ -602,9 +695,24 @@ func create_pause_button():
 
 	pause_button.name = "PauseButton"
 
-	pause_button.text = "PAUSE"
+	# Icon instead of text
+	pause_button.text = ""
+	pause_button.icon = pause_icon
+
+	pause_button.icon_alignment = (
+		HORIZONTAL_ALIGNMENT_CENTER
+	)
+
+	pause_button.expand_icon = true
 
 	pause_button.focus_mode = Control.FOCUS_NONE
+
+	pause_button.tooltip_text = "Pause Game (ESC)"
+
+	pause_button.add_theme_constant_override(
+		"icon_max_width",
+		24
+	)
 
 	style_button(pause_button, false)
 
@@ -614,15 +722,69 @@ func create_pause_button():
 		Control.PRESET_TOP_RIGHT
 	)
 
-	pause_button.offset_left = -92.0
+	# Square 44 x 44 button
+	pause_button.offset_left = -56.0
 	pause_button.offset_right = -12.0
 
 	pause_button.offset_top = hud_height + 8.0
-	pause_button.offset_bottom = hud_height + 36.0
+	pause_button.offset_bottom = hud_height + 52.0
 
 	pause_button.pressed.connect(pause_game)
 
 	pause_button.hide()
+
+
+# =====================================
+# PAUSE AND PLAY ICON GENERATION
+# =====================================
+
+func create_control_icon(is_play: bool) -> ImageTexture:
+
+	var svg: String
+
+	if is_play:
+
+		svg = """
+		<svg xmlns="http://www.w3.org/2000/svg"
+		width="48" height="48" viewBox="0 0 48 48">
+
+		<path d="M13 8 L39 24 L13 40 Z"
+		fill="#9EEAFF"
+		stroke="#9EEAFF"
+		stroke-width="2"
+		stroke-linejoin="round"/>
+
+		</svg>
+		"""
+
+	else:
+
+		svg = """
+		<svg xmlns="http://www.w3.org/2000/svg"
+		width="48" height="48" viewBox="0 0 48 48">
+
+		<rect x="12" y="8"
+		width="8" height="32"
+		rx="2" fill="#9EEAFF"/>
+
+		<rect x="28" y="8"
+		width="8" height="32"
+		rx="2" fill="#9EEAFF"/>
+
+		</svg>
+		"""
+
+	var image := Image.new()
+
+	var result := image.load_svg_from_string(svg)
+
+	if result != OK:
+
+		push_warning("Could not generate control icon.")
+
+		return null
+
+	return ImageTexture.create_from_image(image)
 
 
 # =====================================
@@ -696,7 +858,7 @@ func create_menu():
 		Control.PRESET_FULL_RECT
 	)
 
-	# Dark overlay behind menu
+	# Dark background overlay
 	var dim_background := ColorRect.new()
 
 	dim_background.color = Color(
@@ -716,7 +878,7 @@ func create_menu():
 		Control.PRESET_FULL_RECT
 	)
 
-	# Center menu on screen
+	# Center menu
 	var center := CenterContainer.new()
 
 	menu_overlay.add_child(center)
@@ -725,7 +887,7 @@ func create_menu():
 		Control.PRESET_FULL_RECT
 	)
 
-	# Main menu panel
+	# Menu panel
 	var menu_panel := PanelContainer.new()
 
 	menu_panel.custom_minimum_size = Vector2(
@@ -769,7 +931,7 @@ func create_menu():
 		Color("#78E6FF")
 	)
 
-	# Use your existing arcade font for the title
+	# Reuse existing arcade font
 	menu_title.add_theme_font_override(
 		"font",
 		score_label.get_theme_font("font")
@@ -777,7 +939,7 @@ func create_menu():
 
 	menu_box.add_child(menu_title)
 
-	# High score
+	# Best score
 	menu_best_score = make_menu_label(
 		"BEST SCORE: 0000",
 		18,
@@ -786,7 +948,7 @@ func create_menu():
 
 	menu_box.add_child(menu_best_score)
 
-	# Control instructions
+	# Instructions
 	menu_info = make_menu_label(
 		"",
 		16,
@@ -795,7 +957,7 @@ func create_menu():
 
 	menu_box.add_child(menu_info)
 
-	# Start / Resume button
+	# Start / Play button
 	menu_action_button = Button.new()
 
 	menu_action_button.text = "START GAME"
@@ -807,6 +969,12 @@ func create_menu():
 
 	menu_action_button.focus_mode = Control.FOCUS_NONE
 
+	menu_action_button.icon_alignment = (
+		HORIZONTAL_ALIGNMENT_CENTER
+	)
+
+	menu_action_button.expand_icon = true
+
 	style_button(menu_action_button, true)
 
 	menu_box.add_child(menu_action_button)
@@ -815,7 +983,7 @@ func create_menu():
 		_on_menu_action
 	)
 
-	# Sound toggle button
+	# Sound settings button
 	menu_sound_button = Button.new()
 
 	menu_sound_button.custom_minimum_size = Vector2(
@@ -900,8 +1068,11 @@ func style_button(
 	var normal_color: Color
 
 	if primary:
+
 		normal_color = Color("#176383")
+
 	else:
+
 		normal_color = Color("#172539")
 
 	button.add_theme_font_size_override(
@@ -952,12 +1123,14 @@ func style_button(
 func _on_player_shot():
 
 	if state == GameState.PLAYING:
+
 		play_sound("shoot")
 
 
 func _on_enemy_damaged():
 
 	if state == GameState.PLAYING:
+
 		play_sound("hit")
 
 
@@ -987,6 +1160,7 @@ func _toggle_sound():
 			if audio is AudioStreamPlayer:
 
 				audio.stop()
+
 				audio.queue_free()
 
 	update_sound_button()
@@ -997,13 +1171,16 @@ func _toggle_sound():
 func update_sound_button():
 
 	if sound_enabled:
+
 		menu_sound_button.text = "SOUND: ON"
+
 	else:
+
 		menu_sound_button.text = "SOUND: OFF"
 
 
 # =====================================
-# HIGH SCORE AND SETTINGS
+# HIGH SCORE AND SAVE SETTINGS
 # =====================================
 
 func load_settings():
@@ -1050,13 +1227,14 @@ func save_settings():
 	var result := config.save(SAVE_PATH)
 
 	if result != OK:
+
 		push_warning(
 			"Could not save Retro Strike settings."
 		)
 
 
 # =====================================
-# EXISTING ENEMY EXPLOSION EFFECT
+# ENEMY EXPLOSION EFFECT
 # =====================================
 
 func create_explosion(
@@ -1088,6 +1266,7 @@ func create_explosion(
 
 	tween.set_parallel(true)
 
+	# Generate explosion particles
 	for i in range(24):
 
 		var particle := Polygon2D.new()
@@ -1130,6 +1309,7 @@ func create_explosion(
 			0.5
 		)
 
+		# Move particles outward
 		tween.tween_property(
 			particle,
 			"position",
@@ -1141,6 +1321,7 @@ func create_explosion(
 			Tween.EASE_OUT
 		)
 
+		# Fade particles
 		tween.tween_property(
 			particle,
 			"modulate:a",
@@ -1148,6 +1329,7 @@ func create_explosion(
 			duration
 		)
 
+		# Shrink particles
 		tween.tween_property(
 			particle,
 			"scale",
@@ -1200,6 +1382,7 @@ func create_explosion(
 		-25.0
 	)
 
+	# Move score upward
 	tween.tween_property(
 		reward_label,
 		"position",
@@ -1214,13 +1397,14 @@ func create_explosion(
 		0.7
 	)
 
+	# Remove finished explosion
 	tween.chain().tween_callback(
 		effect.queue_free
 	)
 
 
 # =====================================
-# GAME OVER AND RESTART
+# GAME OVER
 # =====================================
 
 func end_game():
@@ -1252,6 +1436,10 @@ func end_game():
 
 	get_tree().paused = true
 
+
+# =====================================
+# RESTART GAME
+# =====================================
 
 func _restart_game():
 
