@@ -3,27 +3,49 @@ extends CharacterBody2D
 signal shot_fired
 
 # =====================================
-# PLAYER SETTINGS
+# PLAYER CONFIGURATION
 # =====================================
 
-@export var speed: float = 300.0
+@export_group("Movement")
+
+@export var speed: float = 450.0
+@export var screen_margin: float = 40.0
+@export var mouse_dead_zone: float = 5.0
+
+@export_group("Weapon")
+
 @export var shoot_cooldown: float = 0.25
 @export var max_ammo: int = 25
 @export var reload_time: float = 2.0
+
+@export_group("Player Protection")
+
 @export var invulnerability_time: float = 1.5
+
+
+# =====================================
+# NODE REFERENCES
+# =====================================
 
 @onready var bullet_spawn: Marker2D = $BulletSpawn
 @onready var sprite: Sprite2D = $Sprite2D
 
+var bullet_scene = preload(
+	"res://scenes/bullet/bullet.tscn"
+)
+
+
 # =====================================
-# VARIABLES
+# PLAYER VARIABLES
 # =====================================
 
 var screen_size: Vector2
 
 var current_ammo: int
+
 var is_reloading: bool = false
 var reload_remaining: float = 0.0
+
 var cooldown_timer: float = 0.0
 
 var can_control: bool = true
@@ -33,16 +55,13 @@ var invulnerability_timer: float = 0.0
 
 var ammo_label: Label
 
-var bullet_scene = preload(
-	"res://scenes/bullet/bullet.tscn"
-)
-
 
 # =====================================
 # INITIALIZATION
 # =====================================
 
 func _ready():
+
 	add_to_group("player")
 
 	screen_size = get_viewport_rect().size
@@ -57,72 +76,115 @@ func _ready():
 
 
 # =====================================
-# PLAYER MOVEMENT
+# PLAYER UPDATE
 # =====================================
 
-func _physics_process(delta):
+func _physics_process(delta: float):
 
 	if not can_control:
+
 		velocity = Vector2.ZERO
+
 		return
 
-	# Update damage protection
 	update_invulnerability(delta)
 
-	# Update reload progress
 	update_reload(delta)
 
-	# Shooting cooldown
 	cooldown_timer = maxf(
 		cooldown_timer - delta,
 		0.0
 	)
 
-	# Keyboard movement
-	var input_direction := Vector2(
-		Input.get_axis("move_left", "move_right"),
-		Input.get_axis("move_up", "move_down")
-	)
+	update_movement(delta)
 
-	# Mouse movement
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+	keep_inside_screen()
 
-		var mouse_direction := (
-			get_global_mouse_position() - global_position
-		)
-
-		if mouse_direction.length() > 10.0:
-
-			input_direction = mouse_direction.normalized()
-
-	velocity = input_direction.normalized() * speed
-
-	move_and_slide()
-
-	# Keep player inside the screen
-	screen_size = get_viewport_rect().size
-
-	var margin: float = 40.0
-
-	position.x = clampf(
-		position.x,
-		margin,
-		screen_size.x - margin
-	)
-
-	position.y = clampf(
-		position.y,
-		margin,
-		screen_size.y - margin
-	)
-
-	# Shooting
 	if Input.is_action_pressed("shoot"):
+
 		shoot()
 
 
 # =====================================
-# SHOOTING SYSTEM
+# IMPROVED PLAYER MOVEMENT
+# =====================================
+
+func update_movement(delta: float):
+
+	var input_direction := Vector2(
+
+		Input.get_axis(
+			"move_left",
+			"move_right"
+		),
+
+		Input.get_axis(
+			"move_up",
+			"move_down"
+		)
+	)
+
+	# Keyboard movement.
+	velocity = (
+		input_direction.normalized()
+		* speed
+	)
+
+	# Mouse movement.
+	if Input.is_mouse_button_pressed(
+		MOUSE_BUTTON_LEFT
+	):
+
+		var mouse_direction := (
+			get_global_mouse_position()
+			- global_position
+		)
+
+		var distance := mouse_direction.length()
+
+		if distance > mouse_dead_zone:
+
+			# Prevent overshooting the cursor.
+			var mouse_speed := minf(
+				speed,
+				distance / maxf(delta, 0.001)
+			)
+
+			velocity = (
+				mouse_direction.normalized()
+				* mouse_speed
+			)
+
+		else:
+
+			velocity = Vector2.ZERO
+
+	move_and_slide()
+
+
+# =====================================
+# SCREEN BOUNDARIES
+# =====================================
+
+func keep_inside_screen():
+
+	screen_size = get_viewport_rect().size
+
+	position.x = clampf(
+		position.x,
+		screen_margin,
+		screen_size.x - screen_margin
+	)
+
+	position.y = clampf(
+		position.y,
+		screen_margin,
+		screen_size.y - screen_margin
+	)
+
+
+# =====================================
+# SHOOTING
 # =====================================
 
 func shoot():
@@ -137,40 +199,48 @@ func shoot():
 		return
 
 	if current_ammo <= 0:
+
 		reload()
+
 		return
 
 	var bullet = bullet_scene.instantiate()
 
-	# Stop bullets when the game is paused
-	bullet.process_mode = Node.PROCESS_MODE_PAUSABLE
+	bullet.process_mode = (
+		Node.PROCESS_MODE_PAUSABLE
+	)
 
-	get_tree().current_scene.add_child(bullet)
+	get_tree().current_scene.add_child(
+		bullet
+	)
 
-	bullet.global_position = bullet_spawn.global_position
+	bullet.global_position = (
+		bullet_spawn.global_position
+	)
 
-	# Reduce ammunition
 	current_ammo -= 1
 
 	cooldown_timer = shoot_cooldown
 
-	# Trigger shooting sound
 	shot_fired.emit()
 
 	update_ammo_display()
 
-	# Automatically reload when ammunition is empty
 	if current_ammo <= 0:
+
 		reload()
 
 
 # =====================================
-# AMMUNITION AND RELOADING
+# AUTOMATIC RELOAD
 # =====================================
 
 func reload():
 
-	if is_reloading or not can_control:
+	if is_reloading:
+		return
+
+	if not can_control:
 		return
 
 	is_reloading = true
@@ -183,7 +253,7 @@ func reload():
 	update_ammo_display()
 
 
-func update_reload(delta):
+func update_reload(delta: float):
 
 	if not is_reloading:
 		return
@@ -208,7 +278,8 @@ func get_reload_progress() -> float:
 		return 1.0
 
 	return clampf(
-		1.0 - reload_remaining / maxf(reload_time, 0.001),
+		1.0 - reload_remaining
+		/ maxf(reload_time, 0.001),
 		0.0,
 		1.0
 	)
@@ -225,44 +296,68 @@ func update_ammo_display():
 
 	if is_reloading:
 
-		ammo_label.text = "RELOADING..."
+		ammo_label.text = "00"
 
-		ammo_label.modulate = Color.RED
+		ammo_label.modulate = Color(
+			"#FF6B79"
+		)
 
 	else:
 
-		# Display only remaining ammunition
-		ammo_label.text = str(current_ammo)
+		ammo_label.text = str(
+			current_ammo
+		)
 
-		ammo_label.modulate = Color.WHITE
+		if current_ammo <= 5:
+
+			ammo_label.modulate = Color(
+				"#FFB454"
+			)
+
+		else:
+
+			ammo_label.modulate = Color.WHITE
 
 
 # =====================================
-# PLAYER DAMAGE AND PROTECTION
+# PLAYER DAMAGE
 # =====================================
 
 func try_take_hit() -> bool:
 
-	if not can_control or is_invulnerable:
+	if not can_control:
 		return false
 
-	is_invulnerable = true
+	if is_invulnerable:
+		return false
 
-	invulnerability_timer = invulnerability_time
-
-	sprite.modulate.a = 0.3
+	activate_damage_protection()
 
 	return true
 
 
-func update_invulnerability(delta):
+# =====================================
+# INVULNERABILITY
+# =====================================
+
+func activate_damage_protection():
+
+	is_invulnerable = true
+
+	invulnerability_timer = (
+		invulnerability_time
+	)
+
+	sprite.modulate.a = 0.3
+
+
+func update_invulnerability(delta: float):
 
 	if not is_invulnerable:
 		return
 
 	invulnerability_timer -= delta
 
-	# Flash the spaceship
 	if fmod(invulnerability_timer, 0.2) < 0.1:
 
 		sprite.modulate.a = 0.3
@@ -271,7 +366,6 @@ func update_invulnerability(delta):
 
 		sprite.modulate.a = 1.0
 
-	# Finish damage protection
 	if invulnerability_timer <= 0.0:
 
 		is_invulnerable = false
@@ -282,7 +376,7 @@ func update_invulnerability(delta):
 
 
 # =====================================
-# STOP PLAYER CONTROLS
+# DISABLE PLAYER CONTROLS
 # =====================================
 
 func stop_controls():

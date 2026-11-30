@@ -19,28 +19,53 @@ static var restart_directly: bool = false
 @export var max_difficulty: int = 5
 @export var speed_increase: float = 0.15
 
+@export_group("Player Spawn")
+@export var player_bottom_margin: float = 80.0
+
+@export_group("HUD")
 @export var hud_height: float = 68.0
+@export var hud_padding: float = 16.0
+@export var hud_button_size: float = 40.0
+@export var heart_size: float = 26.0
+@export var ammo_icon_width: float = 54.0
+@export var ammo_icon_height: float = 32.0
+@export var hud_font_size: int = 24
+
 
 # =====================================
 # NODE REFERENCES
 # =====================================
 
-@onready var enemy_spawn_timer: Timer = $EnemySpawnTimer
 @onready var player = $Player
-@onready var sound_effects = get_node_or_null("SoundEffects")
+@onready var ui: CanvasLayer = $UI
 
-@onready var ui = $UI
+@onready var enemy_spawn_timer: Timer = $EnemySpawnTimer
+
+@onready var sound_effects = get_node_or_null(
+	"SoundEffects"
+)
 
 @onready var score_label: Label = $UI/ScoreLabel
 
-@onready var ammo_container: HBoxContainer = $UI/AmmoContainer
-@onready var ammo_label: Label = $UI/AmmoContainer/AmmoLabel
+@onready var ammo_container: HBoxContainer = (
+	$UI/AmmoContainer
+)
+
+@onready var ammo_label: Label = (
+	$UI/AmmoContainer/AmmoLabel
+)
+
+@onready var ammo_icon: TextureRect = (
+	$UI/AmmoContainer/AmmoIcon
+)
 
 @onready var heart1: TextureRect = $"UI/Heart 1"
 @onready var heart2: TextureRect = $"UI/Heart 2"
 @onready var heart3: TextureRect = $"UI/Heart 3"
 
-@onready var game_over_panel: Control = $UI/GameOverPanel
+@onready var game_over_panel: Control = (
+	$UI/GameOverPanel
+)
 
 @onready var final_score_label: Label = (
 	$UI/GameOverPanel/FinalScoreLabel
@@ -53,6 +78,7 @@ static var restart_directly: bool = false
 var enemy_scene = preload(
 	"res://scenes/enemy/enemy.tscn"
 )
+
 
 # =====================================
 # GAME VARIABLES
@@ -69,13 +95,32 @@ var sound_enabled: bool = true
 var previous_difficulty: int = 0
 var notification_remaining: float = 0.0
 
+
 # =====================================
-# GENERATED UI
+# HUD ELEMENTS
 # =====================================
 
+var hud_background: ColorRect
+var hud_separator: ColorRect
+
+var lives_caption: Label
+var ammo_caption: Label
+var level_caption: Label
+var score_caption: Label
+
+var level_value: Label
 var reload_bar: ProgressBar
+
+var hud_dividers: Array[ColorRect] = []
+
 var pause_button: Button
+var exit_button: Button
 var difficulty_label: Label
+
+
+# =====================================
+# MENU ELEMENTS
+# =====================================
 
 var menu_overlay: Control
 var menu_title: Label
@@ -83,10 +128,29 @@ var menu_best_score: Label
 var menu_info: Label
 var menu_action_button: Button
 var menu_sound_button: Button
+var menu_exit_button: Button
 
-# Pause and Play icon textures
+var game_over_exit_button: Button
+
+
+# =====================================
+# EXIT CONFIRMATION
+# =====================================
+
+var exit_overlay: Control
+var exit_confirm_button: Button
+
+var exit_confirmation_open: bool = false
+var resume_after_cancel: bool = false
+
+
+# =====================================
+# ICONS
+# =====================================
+
 var pause_icon: ImageTexture
 var play_icon: ImageTexture
+var exit_icon: ImageTexture
 
 
 # =====================================
@@ -97,58 +161,61 @@ func _ready():
 
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
-	# Freeze gameplay objects during pause
+	# Freeze gameplay objects when paused.
 	for child in get_children():
 		child.process_mode = Node.PROCESS_MODE_PAUSABLE
 
-	# Keep UI interactive while paused
+	# Keep UI interactive during pause.
 	ui.process_mode = Node.PROCESS_MODE_ALWAYS
 
-	# Sound effects
 	if sound_effects != null:
-
 		sound_effects.process_mode = Node.PROCESS_MODE_ALWAYS
 
-		if not sound_effects.has_method("play_effect"):
-
-			push_warning(
-				"SoundEffects script is not attached correctly."
-			)
-
-	# Configure enemy spawn timer
+	# Configure enemy spawn timer.
 	enemy_spawn_timer.stop()
 	enemy_spawn_timer.one_shot = true
 	enemy_spawn_timer.autostart = false
 
 	if not enemy_spawn_timer.timeout.is_connected(_spawn_enemy):
-
 		enemy_spawn_timer.timeout.connect(_spawn_enemy)
 
 	if not restart_button.pressed.is_connected(_restart_game):
-
 		restart_button.pressed.connect(_restart_game)
 
-	player.shot_fired.connect(_on_player_shot)
+	if not player.shot_fired.is_connected(_on_player_shot):
+		player.shot_fired.connect(_on_player_shot)
 
-	# Generate control icons
-	pause_icon = create_control_icon(false)
-	play_icon = create_control_icon(true)
+	# Generate graphical control icons.
+	pause_icon = create_control_icon("pause")
+	play_icon = create_control_icon("play")
+	exit_icon = create_control_icon("exit")
 
-	# Load saved settings
 	load_settings()
 
-	# Generate interface
+	# Generate interface.
 	create_hud_background()
+	create_hud_labels()
 	create_reload_bar()
 	create_pause_button()
+	create_exit_button()
 	create_difficulty_label()
 	create_menu()
+	create_exit_confirmation()
+	create_game_over_exit_button()
 
 	game_over_panel.hide()
 
 	update_ui()
+	layout_hud()
 
-	# Restart directly into gameplay
+	get_viewport().size_changed.connect(layout_hud)
+
+	# Set the initial player position.
+	reset_player_position()
+
+	# Remove duplicate HUD elements.
+	call_deferred("_finalize_hud")
+
 	if restart_directly:
 
 		restart_directly = false
@@ -159,26 +226,67 @@ func _ready():
 		show_main_menu()
 
 
+func _finalize_hud():
+
+	var old_level := ui.get_node_or_null(
+		"GameplayLevelLabel"
+	) as CanvasItem
+
+	if old_level != null:
+		old_level.self_modulate.a = 0.0
+
+	var old_separator := ui.get_node_or_null(
+		"HUDSeparator"
+	) as CanvasItem
+
+	if old_separator != null:
+		old_separator.hide()
+
+	layout_hud()
+
+	print("Retro Strike HUD initialized successfully")
+
+
+# =====================================
+# PLAYER STARTING POSITION
+# =====================================
+
+func reset_player_position():
+
+	var screen_size := get_viewport_rect().size
+
+	# Horizontal center of the screen.
+	var spawn_x := screen_size.x / 2.0
+
+	# Position above the bottom edge.
+	var spawn_y := (
+		screen_size.y - maxf(player_bottom_margin, 40.0)
+	)
+
+	player.position = Vector2(
+		spawn_x,
+		spawn_y
+	)
+
+	player.velocity = Vector2.ZERO
+
+
 # =====================================
 # FRAME UPDATE
 # =====================================
 
-func _process(delta):
+func _process(delta: float):
 
 	if state != GameState.PLAYING:
-
-		reload_bar.hide()
 		return
 
 	update_reload_bar()
 
-	# Difficulty notification countdown
 	if notification_remaining > 0.0:
 
 		notification_remaining -= delta
 
 		if notification_remaining <= 0.0:
-
 			difficulty_label.hide()
 
 
@@ -190,23 +298,28 @@ func _input(event):
 
 	if event is InputEventKey:
 
-		if event.pressed and not event.echo:
+		if not event.pressed or event.echo:
+			return
 
-			if event.keycode == KEY_ESCAPE:
+		if event.keycode == KEY_ESCAPE:
 
-				if state == GameState.PLAYING:
+			if exit_confirmation_open:
 
-					pause_game()
+				_cancel_exit()
 
-				elif state == GameState.PAUSED:
+			elif state == GameState.PLAYING:
 
-					resume_game()
+				pause_game()
 
-				else:
+			elif state == GameState.PAUSED:
 
-					return
+				resume_game()
 
-				get_viewport().set_input_as_handled()
+			else:
+
+				return
+
+			get_viewport().set_input_as_handled()
 
 
 # =====================================
@@ -235,17 +348,16 @@ func show_main_menu():
 		+ "ESC - Pause"
 	)
 
-	# Keep text on the main menu Start button
 	menu_action_button.text = "START GAME"
 	menu_action_button.icon = null
 	menu_action_button.tooltip_text = "Start Game"
 
 	update_sound_button()
 
-	menu_overlay.show()
+	set_hud_visible(false)
 
-	pause_button.hide()
 	game_over_panel.hide()
+	menu_overlay.show()
 
 	get_tree().paused = true
 
@@ -258,6 +370,9 @@ func _start_game():
 
 	state = GameState.PLAYING
 
+	# Always start from the bottom-center.
+	reset_player_position()
+
 	player.can_control = true
 
 	menu_overlay.hide()
@@ -265,7 +380,8 @@ func _start_game():
 
 	pause_button.icon = pause_icon
 	pause_button.tooltip_text = "Pause Game (ESC)"
-	pause_button.show()
+
+	set_hud_visible(true)
 
 	get_tree().paused = false
 
@@ -273,7 +389,7 @@ func _start_game():
 
 
 # =====================================
-# PAUSE GAME
+# PAUSE AND RESUME
 # =====================================
 
 func pause_game():
@@ -294,17 +410,11 @@ func pause_game():
 
 	menu_info.text = (
 		"Game temporarily paused.\n"
-		+ "Press ESC or the Play button to continue."
+		+ "Press ESC or Play to continue."
 	)
 
-	# Display Play icon instead of Resume text
 	menu_action_button.text = ""
 	menu_action_button.icon = play_icon
-
-	menu_action_button.icon_alignment = (
-		HORIZONTAL_ALIGNMENT_CENTER
-	)
-
 	menu_action_button.expand_icon = true
 
 	menu_action_button.add_theme_constant_override(
@@ -316,26 +426,27 @@ func pause_game():
 		"Resume Game (ESC)"
 	)
 
+	pause_button.icon = play_icon
+	pause_button.tooltip_text = "Resume Game (ESC)"
+
 	update_sound_button()
 
 	menu_overlay.show()
 
-	pause_button.hide()
-
 	get_tree().paused = true
 
-
-# =====================================
-# RESUME GAME
-# =====================================
 
 func resume_game():
 
 	if state != GameState.PAUSED:
 		return
 
+	if exit_confirmation_open:
+		return
+
 	state = GameState.PLAYING
 
+	# Resume without resetting player position.
 	player.can_control = true
 
 	menu_overlay.hide()
@@ -343,12 +454,26 @@ func resume_game():
 	pause_button.icon = pause_icon
 	pause_button.tooltip_text = "Pause Game (ESC)"
 
-	pause_button.show()
-
 	get_tree().paused = false
+
+	update_reload_bar()
+
+
+func toggle_pause():
+
+	if state == GameState.PLAYING:
+
+		pause_game()
+
+	elif state == GameState.PAUSED:
+
+		resume_game()
 
 
 func _on_menu_action():
+
+	if exit_confirmation_open:
+		return
 
 	if state == GameState.MENU:
 
@@ -372,8 +497,9 @@ func _spawn_enemy():
 
 	enemy.process_mode = Node.PROCESS_MODE_PAUSABLE
 
-	# Apply current difficulty
-	enemy.difficulty_multiplier = get_speed_multiplier()
+	enemy.difficulty_multiplier = (
+		get_speed_multiplier()
+	)
 
 	var random_x := randf_range(
 		60.0,
@@ -385,7 +511,6 @@ func _spawn_enemy():
 		-120.0
 	)
 
-	# Connect enemy signals
 	enemy.destroyed.connect(
 		_on_enemy_destroyed.bind(enemy)
 	)
@@ -434,12 +559,8 @@ func _set_random_spawn_time():
 
 func get_difficulty() -> int:
 
-	var difficulty := floori(
-		float(score) / maxi(points_per_level, 1)
-	)
-
 	return clampi(
-		difficulty,
+		floori(float(score) / maxi(points_per_level, 1)),
 		0,
 		maxi(max_difficulty, 0)
 	)
@@ -447,9 +568,7 @@ func get_difficulty() -> int:
 
 func get_speed_multiplier() -> float:
 
-	return 1.0 + (
-		get_difficulty() * speed_increase
-	)
+	return 1.0 + get_difficulty() * speed_increase
 
 
 func check_difficulty_change():
@@ -472,7 +591,7 @@ func check_difficulty_change():
 
 
 # =====================================
-# ENEMY DESTRUCTION AND SCORE
+# SCORING AND DAMAGE
 # =====================================
 
 func _on_enemy_destroyed(points, enemy):
@@ -482,7 +601,6 @@ func _on_enemy_destroyed(points, enemy):
 
 	score += points
 
-	# Save new high score
 	if score > best_score:
 
 		best_score = score
@@ -490,10 +608,8 @@ func _on_enemy_destroyed(points, enemy):
 		save_settings()
 
 	update_ui()
-
 	check_difficulty_change()
 
-	# Create enemy explosion
 	create_explosion(
 		enemy.global_position,
 		points
@@ -502,16 +618,11 @@ func _on_enemy_destroyed(points, enemy):
 	play_sound("explosion")
 
 
-# =====================================
-# PLAYER DAMAGE
-# =====================================
-
 func _on_enemy_hit_player():
 
 	if state != GameState.PLAYING:
 		return
 
-	# Temporary invulnerability
 	if not player.try_take_hit():
 		return
 
@@ -529,20 +640,19 @@ func _on_enemy_hit_player():
 		end_game()
 
 
-# =====================================
-# SCORE AND HEART DISPLAY
-# =====================================
-
 func update_ui():
 
-	score_label.text = (
-		"SCORE "
-		+ str(score).pad_zeros(4)
-	)
+	score_label.text = str(score).pad_zeros(4)
 
 	heart1.visible = lives >= 1
 	heart2.visible = lives >= 2
 	heart3.visible = lives >= 3
+
+	if level_value != null:
+
+		level_value.text = str(
+			get_difficulty() + 1
+		).pad_zeros(2)
 
 
 # =====================================
@@ -551,57 +661,502 @@ func update_ui():
 
 func create_hud_background():
 
-	var background := ColorRect.new()
+	hud_background = ColorRect.new()
 
-	background.name = "HUDBackground"
+	hud_background.name = "HUDBackground"
 
-	background.color = Color(
-		0.02,
-		0.04,
-		0.08,
-		0.88
+	hud_background.color = Color(
+		0.025,
+		0.045,
+		0.085,
+		0.96
 	)
 
-	background.mouse_filter = (
+	hud_background.mouse_filter = (
 		Control.MOUSE_FILTER_IGNORE
 	)
 
-	background.z_index = -1
+	hud_background.z_index = -1
 
-	ui.add_child(background)
+	ui.add_child(hud_background)
 
-	ui.move_child(background, 0)
+	ui.move_child(hud_background, 0)
 
-	background.set_anchors_and_offsets_preset(
+	hud_background.set_anchors_and_offsets_preset(
 		Control.PRESET_TOP_WIDE
 	)
 
-	background.offset_left = 0.0
-	background.offset_right = 0.0
-	background.offset_top = 0.0
-	background.offset_bottom = hud_height
+	hud_background.offset_bottom = hud_height
 
-	# Score outline
-	score_label.add_theme_color_override(
-		"font_outline_color",
-		Color.BLACK
+	# Cyan bottom border.
+	hud_separator = ColorRect.new()
+
+	hud_separator.name = "MainHUDSeparator"
+
+	hud_separator.color = Color("#347D9F")
+
+	hud_separator.mouse_filter = (
+		Control.MOUSE_FILTER_IGNORE
 	)
 
-	score_label.add_theme_constant_override(
-		"outline_size",
-		4
+	ui.add_child(hud_separator)
+
+	hud_separator.set_anchors_and_offsets_preset(
+		Control.PRESET_TOP_WIDE
 	)
 
-	# Ammunition outline
-	ammo_label.add_theme_color_override(
-		"font_outline_color",
-		Color.BLACK
+	hud_separator.offset_top = hud_height - 1.0
+	hud_separator.offset_bottom = hud_height
+
+
+# =====================================
+# HUD LABELS
+# =====================================
+
+func create_hud_labels():
+
+	lives_caption = make_hud_caption("LIVES")
+	ammo_caption = make_hud_caption("AMMO")
+	level_caption = make_hud_caption("LEVEL")
+	score_caption = make_hud_caption("SCORE")
+
+	level_value = Label.new()
+
+	level_value.name = "HUDLevelValue"
+
+	level_value.text = "01"
+
+	level_value.mouse_filter = (
+		Control.MOUSE_FILTER_IGNORE
 	)
 
-	ammo_label.add_theme_constant_override(
-		"outline_size",
-		3
+	level_value.add_theme_font_override(
+		"font",
+		score_label.get_theme_font("font")
 	)
+
+	level_value.add_theme_color_override(
+		"font_color",
+		Color("#6FE0FF")
+	)
+
+	ui.add_child(level_value)
+
+	score_label.horizontal_alignment = (
+		HORIZONTAL_ALIGNMENT_LEFT
+	)
+
+	score_label.vertical_alignment = (
+		VERTICAL_ALIGNMENT_CENTER
+	)
+
+	score_label.mouse_filter = (
+		Control.MOUSE_FILTER_IGNORE
+	)
+
+	ammo_label.vertical_alignment = (
+		VERTICAL_ALIGNMENT_CENTER
+	)
+
+	ammo_label.mouse_filter = (
+		Control.MOUSE_FILTER_IGNORE
+	)
+
+	# Preserve existing bullet texture.
+	ammo_icon.expand_mode = (
+		TextureRect.EXPAND_IGNORE_SIZE
+	)
+
+	ammo_icon.stretch_mode = (
+		TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	)
+
+	ammo_icon.mouse_filter = (
+		Control.MOUSE_FILTER_IGNORE
+	)
+
+	ammo_container.mouse_filter = (
+		Control.MOUSE_FILTER_IGNORE
+	)
+
+	ammo_container.alignment = (
+		BoxContainer.ALIGNMENT_BEGIN
+	)
+
+	ammo_container.add_theme_constant_override(
+		"separation",
+		5
+	)
+
+	# Configure heart icons.
+	for heart in [heart1, heart2, heart3]:
+
+		heart.expand_mode = (
+			TextureRect.EXPAND_IGNORE_SIZE
+		)
+
+		heart.stretch_mode = (
+			TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		)
+
+		heart.mouse_filter = (
+			Control.MOUSE_FILTER_IGNORE
+		)
+
+	# HUD text outlines.
+	for value_label in [
+		score_label,
+		ammo_label,
+		level_value
+	]:
+
+		value_label.add_theme_color_override(
+			"font_outline_color",
+			Color("#020611")
+		)
+
+		value_label.add_theme_constant_override(
+			"outline_size",
+			3
+		)
+
+	# Vertical HUD dividers.
+	for i in range(4):
+
+		var divider := ColorRect.new()
+
+		divider.color = Color("#29465E")
+
+		divider.mouse_filter = (
+			Control.MOUSE_FILTER_IGNORE
+		)
+
+		ui.add_child(divider)
+
+		hud_dividers.append(divider)
+
+
+func make_hud_caption(
+	caption_text: String
+) -> Label:
+
+	var new_label := Label.new()
+
+	new_label.text = caption_text
+
+	new_label.mouse_filter = (
+		Control.MOUSE_FILTER_IGNORE
+	)
+
+	new_label.add_theme_font_size_override(
+		"font_size",
+		11
+	)
+
+	new_label.add_theme_color_override(
+		"font_color",
+		Color("#8CA7C4")
+	)
+
+	ui.add_child(new_label)
+
+	return new_label
+
+
+# =====================================
+# RESPONSIVE HUD POSITIONING
+# =====================================
+
+func place_control(
+	control: Control,
+	new_position: Vector2,
+	new_size: Vector2
+):
+
+	control.set_anchors_and_offsets_preset(
+		Control.PRESET_TOP_LEFT
+	)
+
+	control.position = new_position
+	control.size = new_size
+
+
+func layout_hud():
+
+	if hud_background == null:
+		return
+
+	var width := get_viewport_rect().size.x
+
+	var s := clampf(
+		width / 960.0,
+		0.65,
+		2.0
+	)
+
+	var height := hud_height * s
+	var padding := hud_padding * s
+
+	var button_size := hud_button_size * s
+
+	var gap := 8.0 * s
+
+	var caption_y := 5.0 * s
+	var value_y := 22.0 * s
+
+	var value_height := 32.0 * s
+
+	var exit_x := (
+		width - padding - button_size
+	)
+
+	var pause_x := (
+		exit_x - gap - button_size
+	)
+
+	var available_width := (
+		pause_x - padding - 12.0 * s
+	)
+
+	var lives_x := padding
+
+	var ammo_x := (
+		padding + available_width * 0.23
+	)
+
+	var level_x := (
+		padding + available_width * 0.51
+	)
+
+	var score_x := (
+		padding + available_width * 0.72
+	)
+
+	# HUD background.
+	hud_background.offset_bottom = height
+
+	hud_separator.offset_top = height - 1.0 * s
+	hud_separator.offset_bottom = height
+
+	# Caption sizes.
+	for caption_label in [
+		lives_caption,
+		ammo_caption,
+		level_caption,
+		score_caption
+	]:
+
+		caption_label.add_theme_font_size_override(
+			"font_size",
+			int(11.0 * s)
+		)
+
+	# Main HUD font sizes.
+	for value_label in [
+		ammo_label,
+		level_value,
+		score_label
+	]:
+
+		value_label.add_theme_font_size_override(
+			"font_size",
+			int(hud_font_size * s)
+		)
+
+	# LIVES.
+	place_control(
+		lives_caption,
+		Vector2(lives_x, caption_y),
+		Vector2(100.0 * s, 15.0 * s)
+	)
+
+	var hearts := [heart1, heart2, heart3]
+
+	for i in range(hearts.size()):
+
+		var size_value := heart_size * s
+
+		place_control(
+			hearts[i],
+			Vector2(
+				lives_x + i * (size_value + 6.0 * s),
+				value_y + 3.0 * s
+			),
+			Vector2(size_value, size_value)
+		)
+
+	# AMMO.
+	place_control(
+		ammo_caption,
+		Vector2(ammo_x, caption_y),
+		Vector2(100.0 * s, 15.0 * s)
+	)
+
+	ammo_icon.custom_minimum_size = Vector2(
+		ammo_icon_width * s,
+		ammo_icon_height * s
+	)
+
+	place_control(
+		ammo_container,
+		Vector2(ammo_x, value_y),
+		Vector2(
+			maxf(
+				level_x - ammo_x - 20.0 * s,
+				0.0
+			),
+			value_height
+		)
+	)
+
+	ammo_container.add_theme_constant_override(
+		"separation",
+		int(5.0 * s)
+	)
+
+	# LEVEL.
+	place_control(
+		level_caption,
+		Vector2(level_x, caption_y),
+		Vector2(100.0 * s, 15.0 * s)
+	)
+
+	place_control(
+		level_value,
+		Vector2(level_x, value_y),
+		Vector2(80.0 * s, value_height)
+	)
+
+	# SCORE.
+	place_control(
+		score_caption,
+		Vector2(score_x, caption_y),
+		Vector2(100.0 * s, 15.0 * s)
+	)
+
+	place_control(
+		score_label,
+		Vector2(score_x, value_y),
+		Vector2(
+			maxf(
+				pause_x - score_x - 15.0 * s,
+				0.0
+			),
+			value_height
+		)
+	)
+
+	# PAUSE and EXIT.
+	var button_y := (
+		(height - button_size) / 2.0
+	)
+
+	place_control(
+		pause_button,
+		Vector2(pause_x, button_y),
+		Vector2(button_size, button_size)
+	)
+
+	place_control(
+		exit_button,
+		Vector2(exit_x, button_y),
+		Vector2(button_size, button_size)
+	)
+
+	for control_button in [
+		pause_button,
+		exit_button
+	]:
+
+		control_button.add_theme_constant_override(
+			"icon_max_width",
+			int(24.0 * s)
+		)
+
+	# HUD dividers.
+	var divider_positions := [
+		ammo_x - 12.0 * s,
+		level_x - 12.0 * s,
+		score_x - 12.0 * s,
+		pause_x - 12.0 * s
+	]
+
+	for i in range(hud_dividers.size()):
+
+		place_control(
+			hud_dividers[i],
+			Vector2(
+				divider_positions[i],
+				10.0 * s
+			),
+			Vector2(
+				1.0,
+				height - 20.0 * s
+			)
+		)
+
+	# Reload progress bar.
+	place_control(
+		reload_bar,
+		Vector2(
+			ammo_x,
+			height - 10.0 * s
+		),
+		Vector2(
+			maxf(
+				level_x - ammo_x - 24.0 * s,
+				0.0
+			),
+			5.0 * s
+		)
+	)
+
+	# Difficulty notification below HUD.
+	difficulty_label.offset_top = (
+		height + 12.0 * s
+	)
+
+	difficulty_label.offset_bottom = (
+		height + 65.0 * s
+	)
+
+
+# =====================================
+# SHOW AND HIDE HUD
+# =====================================
+
+func set_hud_visible(show_hud: bool):
+
+	var controls := [
+		hud_background,
+		hud_separator,
+		lives_caption,
+		ammo_caption,
+		level_caption,
+		score_caption,
+		level_value,
+		score_label,
+		ammo_container,
+		pause_button,
+		exit_button
+	]
+
+	for control in controls:
+
+		control.visible = show_hud
+
+	for divider in hud_dividers:
+
+		divider.visible = show_hud
+
+	heart1.visible = show_hud and lives >= 1
+	heart2.visible = show_hud and lives >= 2
+	heart3.visible = show_hud and lives >= 3
+
+	if not show_hud:
+
+		reload_bar.hide()
+		difficulty_label.hide()
 
 
 # =====================================
@@ -616,8 +1171,8 @@ func create_reload_bar():
 
 	reload_bar.min_value = 0.0
 	reload_bar.max_value = 1.0
-	reload_bar.value = 0.0
 	reload_bar.step = 0.01
+	reload_bar.value = 0.0
 
 	reload_bar.show_percentage = false
 
@@ -625,36 +1180,27 @@ func create_reload_bar():
 		Control.MOUSE_FILTER_IGNORE
 	)
 
-	var bar_background := make_style_box(
-		Color("#263448"),
-		Color("#41566F"),
-		1,
-		1
-	)
-
-	var bar_fill := make_style_box(
-		Color("#4BE0FF"),
-		Color("#4BE0FF"),
-		0,
-		1
-	)
-
 	reload_bar.add_theme_stylebox_override(
 		"background",
-		bar_background
+		make_style_box(
+			Color("#263448"),
+			Color("#41566F"),
+			0,
+			2
+		)
 	)
 
 	reload_bar.add_theme_stylebox_override(
 		"fill",
-		bar_fill
+		make_style_box(
+			Color("#4BE0FF"),
+			Color("#4BE0FF"),
+			0,
+			2
+		)
 	)
 
 	ui.add_child(reload_bar)
-
-	reload_bar.size = Vector2(
-		110.0,
-		6.0
-	)
 
 	reload_bar.hide()
 
@@ -663,30 +1209,35 @@ func update_reload_bar():
 
 	if player.is_reloading:
 
-		reload_bar.value = player.get_reload_progress()
-
-		var ammo_rect := ammo_container.get_global_rect()
-
-		# Position below ammunition display
-		reload_bar.position = Vector2(
-			ammo_rect.position.x,
-			ammo_rect.end.y + 4.0
-		)
-
-		reload_bar.size = Vector2(
-			maxf(ammo_rect.size.x, 110.0),
-			6.0
+		reload_bar.value = (
+			player.get_reload_progress()
 		)
 
 		reload_bar.show()
+
+		ammo_label.text = "00"
+
+		ammo_label.modulate = Color("#FF6B79")
 
 	else:
 
 		reload_bar.hide()
 
+		ammo_label.text = str(
+			player.current_ammo
+		)
+
+		if player.current_ammo <= 5:
+
+			ammo_label.modulate = Color("#FFB454")
+
+		else:
+
+			ammo_label.modulate = Color.WHITE
+
 
 # =====================================
-# PAUSE BUTTON WITH ICON
+# PAUSE AND EXIT BUTTONS
 # =====================================
 
 func create_pause_button():
@@ -695,84 +1246,108 @@ func create_pause_button():
 
 	pause_button.name = "PauseButton"
 
-	# Icon instead of text
-	pause_button.text = ""
 	pause_button.icon = pause_icon
-
-	pause_button.icon_alignment = (
-		HORIZONTAL_ALIGNMENT_CENTER
-	)
-
-	pause_button.expand_icon = true
-
-	pause_button.focus_mode = Control.FOCUS_NONE
 
 	pause_button.tooltip_text = "Pause Game (ESC)"
 
-	pause_button.add_theme_constant_override(
-		"icon_max_width",
-		24
-	)
+	configure_icon_button(pause_button)
 
 	style_button(pause_button, false)
 
 	ui.add_child(pause_button)
 
-	pause_button.set_anchors_and_offsets_preset(
-		Control.PRESET_TOP_RIGHT
+	pause_button.pressed.connect(toggle_pause)
+
+
+func create_exit_button():
+
+	exit_button = Button.new()
+
+	exit_button.name = "ExitButton"
+
+	exit_button.icon = exit_icon
+
+	exit_button.tooltip_text = "Exit Game"
+
+	configure_icon_button(exit_button)
+
+	style_exit_button(exit_button)
+
+	ui.add_child(exit_button)
+
+	exit_button.pressed.connect(_request_exit)
+
+
+func configure_icon_button(button: Button):
+
+	button.text = ""
+
+	button.icon_alignment = (
+		HORIZONTAL_ALIGNMENT_CENTER
 	)
 
-	# Square 44 x 44 button
-	pause_button.offset_left = -56.0
-	pause_button.offset_right = -12.0
+	button.vertical_icon_alignment = (
+		VERTICAL_ALIGNMENT_CENTER
+	)
 
-	pause_button.offset_top = hud_height + 8.0
-	pause_button.offset_bottom = hud_height + 52.0
+	button.expand_icon = true
 
-	pause_button.pressed.connect(pause_game)
+	button.focus_mode = Control.FOCUS_NONE
 
-	pause_button.hide()
+	button.add_theme_constant_override(
+		"icon_max_width",
+		24
+	)
 
 
 # =====================================
-# PAUSE AND PLAY ICON GENERATION
+# SVG ICON GENERATION
 # =====================================
 
-func create_control_icon(is_play: bool) -> ImageTexture:
+func create_control_icon(
+	icon_type: String
+) -> ImageTexture:
 
-	var svg: String
+	var shape: String = ""
 
-	if is_play:
+	match icon_type:
 
-		svg = """
-		<svg xmlns="http://www.w3.org/2000/svg"
-		width="48" height="48" viewBox="0 0 48 48">
+		"pause":
 
-		<path d="M13 8 L39 24 L13 40 Z"
-		fill="#9EEAFF"
-		stroke="#9EEAFF"
-		stroke-width="2"
-		stroke-linejoin="round"/>
+			shape = """
+			<rect x="12" y="8" width="8"
+			height="32" rx="2" fill="#9EEAFF"/>
+			<rect x="28" y="8" width="8"
+			height="32" rx="2" fill="#9EEAFF"/>
+			"""
 
-		</svg>
-		"""
+		"play":
 
-	else:
+			shape = """
+			<path d="M13 8 L39 24 L13 40 Z"
+			fill="#9EEAFF"
+			stroke="#9EEAFF"
+			stroke-width="2"
+			stroke-linejoin="round"/>
+			"""
 
-		svg = """
-		<svg xmlns="http://www.w3.org/2000/svg"
-		width="48" height="48" viewBox="0 0 48 48">
+		"exit":
 
-		<rect x="12" y="8"
-		width="8" height="32"
-		rx="2" fill="#9EEAFF"/>
+			shape = """
+			<path d="M12 12 L36 36 M36 12 L12 36"
+			fill="none"
+			stroke="#FF8995"
+			stroke-width="5"
+			stroke-linecap="round"/>
+			"""
 
-		<rect x="28" y="8"
-		width="8" height="32"
-		rx="2" fill="#9EEAFF"/>
-
-		</svg>
-		"""
+	var svg := (
+		'<svg xmlns="http://www.w3.org/2000/svg" '
+		+ 'width="48" height="48" '
+		+ 'viewBox="0 0 48 48">'
+		+ shape
+		+ '</svg>'
+	)
 
 	var image := Image.new()
 
@@ -780,7 +1355,9 @@ func create_control_icon(is_play: bool) -> ImageTexture:
 
 	if result != OK:
 
-		push_warning("Could not generate control icon.")
+		push_warning(
+			"Could not generate icon: " + icon_type
+		)
 
 		return null
 
@@ -793,26 +1370,16 @@ func create_control_icon(is_play: bool) -> ImageTexture:
 
 func create_difficulty_label():
 
-	difficulty_label = Label.new()
+	difficulty_label = make_menu_label(
+		"",
+		18,
+		Color("#FFD65C")
+	)
 
 	difficulty_label.name = "DifficultyNotification"
 
-	difficulty_label.horizontal_alignment = (
-		HORIZONTAL_ALIGNMENT_CENTER
-	)
-
 	difficulty_label.mouse_filter = (
 		Control.MOUSE_FILTER_IGNORE
-	)
-
-	difficulty_label.add_theme_font_size_override(
-		"font_size",
-		18
-	)
-
-	difficulty_label.add_theme_color_override(
-		"font_color",
-		Color("#FFD65C")
 	)
 
 	difficulty_label.add_theme_color_override(
@@ -831,11 +1398,8 @@ func create_difficulty_label():
 		Control.PRESET_TOP_WIDE
 	)
 
-	difficulty_label.offset_left = 0.0
-	difficulty_label.offset_right = 0.0
-
-	difficulty_label.offset_top = hud_height + 8.0
-	difficulty_label.offset_bottom = hud_height + 60.0
+	difficulty_label.offset_top = hud_height + 12.0
+	difficulty_label.offset_bottom = hud_height + 65.0
 
 	difficulty_label.hide()
 
@@ -849,7 +1413,6 @@ func create_menu():
 	menu_overlay = Control.new()
 
 	menu_overlay.name = "MenuOverlay"
-
 	menu_overlay.z_index = 100
 
 	ui.add_child(menu_overlay)
@@ -858,7 +1421,7 @@ func create_menu():
 		Control.PRESET_FULL_RECT
 	)
 
-	# Dark background overlay
+	# Dark screen overlay.
 	var dim_background := ColorRect.new()
 
 	dim_background.color = Color(
@@ -878,7 +1441,6 @@ func create_menu():
 		Control.PRESET_FULL_RECT
 	)
 
-	# Center menu
 	var center := CenterContainer.new()
 
 	menu_overlay.add_child(center)
@@ -887,7 +1449,15 @@ func create_menu():
 		Control.PRESET_FULL_RECT
 	)
 
-	# Menu panel
+	center.mouse_filter = (
+		Control.MOUSE_FILTER_IGNORE
+	)
+
+	menu_overlay.mouse_filter = (
+		Control.MOUSE_FILTER_IGNORE
+	)
+
+	# Main menu panel.
 	var menu_panel := PanelContainer.new()
 
 	menu_panel.custom_minimum_size = Vector2(
@@ -904,8 +1474,8 @@ func create_menu():
 
 	panel_style.content_margin_left = 24.0
 	panel_style.content_margin_right = 24.0
-	panel_style.content_margin_top = 22.0
-	panel_style.content_margin_bottom = 22.0
+	panel_style.content_margin_top = 18.0
+	panel_style.content_margin_bottom = 18.0
 
 	menu_panel.add_theme_stylebox_override(
 		"panel",
@@ -914,24 +1484,22 @@ func create_menu():
 
 	center.add_child(menu_panel)
 
-	# Vertical menu content
 	var menu_box := VBoxContainer.new()
 
 	menu_box.add_theme_constant_override(
 		"separation",
-		14
+		8
 	)
 
 	menu_panel.add_child(menu_box)
 
-	# Game title
+	# Game title.
 	menu_title = make_menu_label(
 		"RETRO STRIKE",
 		30,
 		Color("#78E6FF")
 	)
 
-	# Reuse existing arcade font
 	menu_title.add_theme_font_override(
 		"font",
 		score_label.get_theme_font("font")
@@ -939,7 +1507,7 @@ func create_menu():
 
 	menu_box.add_child(menu_title)
 
-	# Best score
+	# Best score.
 	menu_best_score = make_menu_label(
 		"BEST SCORE: 0000",
 		18,
@@ -948,7 +1516,7 @@ func create_menu():
 
 	menu_box.add_child(menu_best_score)
 
-	# Instructions
+	# Instructions.
 	menu_info = make_menu_label(
 		"",
 		16,
@@ -957,7 +1525,7 @@ func create_menu():
 
 	menu_box.add_child(menu_info)
 
-	# Start / Play button
+	# Start and Resume button.
 	menu_action_button = Button.new()
 
 	menu_action_button.text = "START GAME"
@@ -967,15 +1535,18 @@ func create_menu():
 		42.0
 	)
 
-	menu_action_button.focus_mode = Control.FOCUS_NONE
+	menu_action_button.focus_mode = (
+		Control.FOCUS_NONE
+	)
 
 	menu_action_button.icon_alignment = (
 		HORIZONTAL_ALIGNMENT_CENTER
 	)
 
-	menu_action_button.expand_icon = true
-
-	style_button(menu_action_button, true)
+	style_button(
+		menu_action_button,
+		true
+	)
 
 	menu_box.add_child(menu_action_button)
 
@@ -983,22 +1554,49 @@ func create_menu():
 		_on_menu_action
 	)
 
-	# Sound settings button
+	# Sound button.
 	menu_sound_button = Button.new()
 
 	menu_sound_button.custom_minimum_size = Vector2(
 		0.0,
-		36.0
+		34.0
 	)
 
-	menu_sound_button.focus_mode = Control.FOCUS_NONE
+	menu_sound_button.focus_mode = (
+		Control.FOCUS_NONE
+	)
 
-	style_button(menu_sound_button, false)
+	style_button(
+		menu_sound_button,
+		false
+	)
 
 	menu_box.add_child(menu_sound_button)
 
 	menu_sound_button.pressed.connect(
 		_toggle_sound
+	)
+
+	# Exit button.
+	menu_exit_button = Button.new()
+
+	menu_exit_button.text = "EXIT GAME"
+
+	menu_exit_button.custom_minimum_size = Vector2(
+		0.0,
+		34.0
+	)
+
+	menu_exit_button.focus_mode = (
+		Control.FOCUS_NONE
+	)
+
+	style_exit_button(menu_exit_button)
+
+	menu_box.add_child(menu_exit_button)
+
+	menu_exit_button.pressed.connect(
+		_request_exit
 	)
 
 	update_sound_button()
@@ -1007,7 +1605,279 @@ func create_menu():
 
 
 # =====================================
-# UI DESIGN HELPERS
+# EXIT CONFIRMATION WINDOW
+# =====================================
+
+func create_exit_confirmation():
+
+	exit_overlay = Control.new()
+
+	exit_overlay.name = "ExitConfirmation"
+
+	exit_overlay.z_index = 200
+
+	exit_overlay.mouse_filter = (
+		Control.MOUSE_FILTER_STOP
+	)
+
+	ui.add_child(exit_overlay)
+
+	exit_overlay.set_anchors_and_offsets_preset(
+		Control.PRESET_FULL_RECT
+	)
+
+	# Dark overlay.
+	var dim := ColorRect.new()
+
+	dim.color = Color(
+		0.0,
+		0.0,
+		0.02,
+		0.80
+	)
+
+	dim.mouse_filter = (
+		Control.MOUSE_FILTER_IGNORE
+	)
+
+	exit_overlay.add_child(dim)
+
+	dim.set_anchors_and_offsets_preset(
+		Control.PRESET_FULL_RECT
+	)
+
+	# Center confirmation.
+	var center := CenterContainer.new()
+
+	exit_overlay.add_child(center)
+
+	center.set_anchors_and_offsets_preset(
+		Control.PRESET_FULL_RECT
+	)
+
+	var panel := PanelContainer.new()
+
+	panel.custom_minimum_size = Vector2(
+		390.0,
+		0.0
+	)
+
+	var style := make_style_box(
+		Color("#101B2D"),
+		Color("#98616C"),
+		2,
+		8
+	)
+
+	style.content_margin_left = 24.0
+	style.content_margin_right = 24.0
+	style.content_margin_top = 24.0
+	style.content_margin_bottom = 24.0
+
+	panel.add_theme_stylebox_override(
+		"panel",
+		style
+	)
+
+	center.add_child(panel)
+
+	var content := VBoxContainer.new()
+
+	content.add_theme_constant_override(
+		"separation",
+		16
+	)
+
+	panel.add_child(content)
+
+	# Confirmation title.
+	var heading := make_menu_label(
+		"EXIT GAME?",
+		28,
+		Color("#FF8995")
+	)
+
+	content.add_child(heading)
+
+	var message_text := (
+		"Are you sure you want to exit?\n"
+		+ "Your best score will be saved."
+	)
+
+	if OS.has_feature("web"):
+
+		message_text = (
+			"Return to the main menu?\n"
+			+ "Your best score will be saved."
+		)
+
+	var message := make_menu_label(
+		message_text,
+		16,
+		Color("#C5D6EB")
+	)
+
+	content.add_child(message)
+
+	var buttons := HBoxContainer.new()
+
+	buttons.add_theme_constant_override(
+		"separation",
+		12
+	)
+
+	content.add_child(buttons)
+
+	# Cancel button.
+	var cancel := Button.new()
+
+	cancel.text = "CANCEL"
+
+	cancel.custom_minimum_size = Vector2(
+		0.0,
+		42.0
+	)
+
+	cancel.size_flags_horizontal = (
+		Control.SIZE_EXPAND_FILL
+	)
+
+	style_button(cancel, false)
+
+	buttons.add_child(cancel)
+
+	cancel.pressed.connect(_cancel_exit)
+
+	# Confirm Exit button.
+	exit_confirm_button = Button.new()
+
+	exit_confirm_button.text = "EXIT"
+
+	if OS.has_feature("web"):
+
+		exit_confirm_button.text = "MAIN MENU"
+
+	exit_confirm_button.custom_minimum_size = Vector2(
+		0.0,
+		42.0
+	)
+
+	exit_confirm_button.size_flags_horizontal = (
+		Control.SIZE_EXPAND_FILL
+	)
+
+	style_exit_button(exit_confirm_button)
+
+	buttons.add_child(exit_confirm_button)
+
+	exit_confirm_button.pressed.connect(
+		_confirm_exit
+	)
+
+	exit_overlay.hide()
+
+
+func _request_exit():
+
+	if exit_confirmation_open:
+		return
+
+	resume_after_cancel = (
+		state == GameState.PLAYING
+	)
+
+	if resume_after_cancel:
+
+		pause_game()
+
+	exit_confirmation_open = true
+
+	exit_overlay.show()
+
+	get_tree().paused = true
+
+
+func _cancel_exit():
+
+	exit_confirmation_open = false
+
+	exit_overlay.hide()
+
+	if resume_after_cancel:
+
+		resume_after_cancel = false
+
+		resume_game()
+
+
+func _confirm_exit():
+
+	save_settings()
+
+	exit_confirmation_open = false
+
+	get_tree().paused = false
+
+	# Web version returns to main menu.
+	if OS.has_feature("web"):
+
+		restart_directly = false
+
+		get_tree().reload_current_scene()
+
+	else:
+
+		# Close the fullscreen desktop game.
+		get_tree().quit()
+
+
+# =====================================
+# GAME OVER EXIT BUTTON
+# =====================================
+
+func create_game_over_exit_button():
+
+	game_over_exit_button = Button.new()
+
+	game_over_exit_button.name = (
+		"GameOverExitButton"
+	)
+
+	game_over_exit_button.icon = exit_icon
+
+	game_over_exit_button.tooltip_text = (
+		"Exit Game"
+	)
+
+	configure_icon_button(
+		game_over_exit_button
+	)
+
+	style_exit_button(
+		game_over_exit_button
+	)
+
+	game_over_panel.add_child(
+		game_over_exit_button
+	)
+
+	game_over_exit_button.set_anchors_and_offsets_preset(
+		Control.PRESET_TOP_RIGHT
+	)
+
+	game_over_exit_button.offset_left = -44.0
+	game_over_exit_button.offset_right = -8.0
+
+	game_over_exit_button.offset_top = 8.0
+	game_over_exit_button.offset_bottom = 44.0
+
+	game_over_exit_button.pressed.connect(
+		_request_exit
+	)
+
+
+# =====================================
+# DESIGN HELPERS
 # =====================================
 
 func make_menu_label(
@@ -1065,15 +1935,11 @@ func style_button(
 	primary: bool
 ):
 
-	var normal_color: Color
+	var normal_color := Color("#172539")
 
 	if primary:
 
 		normal_color = Color("#176383")
-
-	else:
-
-		normal_color = Color("#172539")
 
 	button.add_theme_font_size_override(
 		"font_size",
@@ -1091,7 +1957,7 @@ func style_button(
 			normal_color,
 			Color("#4F9BBB"),
 			1,
-			4
+			5
 		)
 	)
 
@@ -1101,7 +1967,7 @@ func style_button(
 			Color("#237CA0"),
 			Color("#78E6FF"),
 			1,
-			4
+			5
 		)
 	)
 
@@ -1111,7 +1977,55 @@ func style_button(
 			Color("#103B53"),
 			Color("#78E6FF"),
 			1,
-			4
+			5
+		)
+	)
+
+
+func style_exit_button(button: Button):
+
+	button.add_theme_font_size_override(
+		"font_size",
+		16
+	)
+
+	button.add_theme_color_override(
+		"font_color",
+		Color("#FF8995")
+	)
+
+	button.add_theme_color_override(
+		"font_hover_color",
+		Color.WHITE
+	)
+
+	button.add_theme_stylebox_override(
+		"normal",
+		make_style_box(
+			Color("#321A29"),
+			Color("#9E4756"),
+			1,
+			5
+		)
+	)
+
+	button.add_theme_stylebox_override(
+		"hover",
+		make_style_box(
+			Color("#652D3D"),
+			Color("#FF8995"),
+			1,
+			5
+		)
+	)
+
+	button.add_theme_stylebox_override(
+		"pressed",
+		make_style_box(
+			Color("#491D2D"),
+			Color("#FF8995"),
+			1,
+			5
 		)
 	)
 
@@ -1152,7 +2066,6 @@ func _toggle_sound():
 
 	sound_enabled = not sound_enabled
 
-	# Stop currently playing effects if muted
 	if not sound_enabled and sound_effects != null:
 
 		for audio in sound_effects.get_children():
@@ -1187,9 +2100,7 @@ func load_settings():
 
 	var config := ConfigFile.new()
 
-	var result := config.load(SAVE_PATH)
-
-	if result == OK:
+	if config.load(SAVE_PATH) == OK:
 
 		best_score = int(
 			config.get_value(
@@ -1224,9 +2135,7 @@ func save_settings():
 		sound_enabled
 	)
 
-	var result := config.save(SAVE_PATH)
-
-	if result != OK:
+	if config.save(SAVE_PATH) != OK:
 
 		push_warning(
 			"Could not save Retro Strike settings."
@@ -1234,7 +2143,7 @@ func save_settings():
 
 
 # =====================================
-# ENEMY EXPLOSION EFFECT
+# ENEMY EXPLOSION
 # =====================================
 
 func create_explosion(
@@ -1244,7 +2153,9 @@ func create_explosion(
 
 	var effect := Node2D.new()
 
-	effect.process_mode = Node.PROCESS_MODE_PAUSABLE
+	effect.process_mode = (
+		Node.PROCESS_MODE_PAUSABLE
+	)
 
 	effect.position = to_local(
 		explosion_position
@@ -1266,7 +2177,7 @@ func create_explosion(
 
 	tween.set_parallel(true)
 
-	# Generate explosion particles
+	# Explosion particles.
 	for i in range(24):
 
 		var particle := Polygon2D.new()
@@ -1297,19 +2208,15 @@ func create_explosion(
 			sin(angle)
 		)
 
-		var distance := randf_range(
-			25.0,
-			75.0
+		var target_position := (
+			direction * randf_range(25.0, 75.0)
 		)
-
-		var target_position := direction * distance
 
 		var duration := randf_range(
 			0.25,
 			0.5
 		)
 
-		# Move particles outward
 		tween.tween_property(
 			particle,
 			"position",
@@ -1321,7 +2228,6 @@ func create_explosion(
 			Tween.EASE_OUT
 		)
 
-		# Fade particles
 		tween.tween_property(
 			particle,
 			"modulate:a",
@@ -1329,7 +2235,6 @@ func create_explosion(
 			duration
 		)
 
-		# Shrink particles
 		tween.tween_property(
 			particle,
 			"scale",
@@ -1337,7 +2242,7 @@ func create_explosion(
 			duration
 		)
 
-	# Floating score reward
+	# Floating score reward.
 	var reward_label := Label.new()
 
 	reward_label.text = "+" + str(reward)
@@ -1382,7 +2287,6 @@ func create_explosion(
 		-25.0
 	)
 
-	# Move score upward
 	tween.tween_property(
 		reward_label,
 		"position",
@@ -1397,7 +2301,6 @@ func create_explosion(
 		0.7
 	)
 
-	# Remove finished explosion
 	tween.chain().tween_callback(
 		effect.queue_free
 	)
@@ -1416,10 +2319,10 @@ func end_game():
 	player.stop_controls()
 
 	reload_bar.hide()
+	difficulty_label.hide()
 
 	pause_button.hide()
-
-	difficulty_label.hide()
+	exit_button.hide()
 
 	menu_overlay.hide()
 
@@ -1438,7 +2341,7 @@ func end_game():
 
 
 # =====================================
-# RESTART GAME
+# RESTART
 # =====================================
 
 func _restart_game():

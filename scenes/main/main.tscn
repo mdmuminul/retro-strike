@@ -17,6 +17,10 @@
 [ext_resource type="Script" uid="uid://dn7lndnspbwwc" path="res://scripts/sound_effects.gd" id="15_raeie"]
 [ext_resource type="Script" uid="uid://clmn16srv4gnn" path="res://scripts/menu_animation.gd" id="16_hxu8e"]
 [ext_resource type="Script" uid="uid://pgyjabpja2f4" path="res://scripts/gameplay_visuals.gd" id="17_nvumn"]
+[ext_resource type="Script" uid="uid://dcxygra7j11ua" path="res://scripts/game_over_screen.gd" id="18_ou6is"]
+[ext_resource type="Script" uid="uid://bsdha2sgursyu" path="res://scripts/audio_manager.gd" id="19_necax"]
+[ext_resource type="Script" uid="uid://0ym5pfoqi7ac" path="res://scripts/enemy_wave_manager.gd" id="20_r4lks"]
+[ext_resource type="Script" uid="uid://d24a5a5mwjhgh" path="res://scripts/escape_manager.gd" id="21_pg34l"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_hujxm"]
 shader = ExtResource("2_hujxm")
@@ -230,3 +234,15 @@ script = ExtResource("16_hxu8e")
 
 [node name="GameplayVisuals" type="Node2D" parent="." unique_id=2028067791]
 script = ExtResource("17_nvumn")
+
+[node name="GameOverScreen" type="Node" parent="." unique_id=1506535140]
+script = ExtResource("18_ou6is")
+
+[node name="AudioManager" type="Node" parent="." unique_id=973353193]
+script = ExtResource("19_necax")
+
+[node name="EnemyWaveManager" type="Node" parent="." unique_id=2118924844]
+script = ExtResource("20_r4lks")
+
+[node name="EscapeManager" type="Node" parent="." unique_id=1113700429]
+script = ExtResource("21_pg34l")
