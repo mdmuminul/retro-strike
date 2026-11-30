@@ -14,6 +14,7 @@
 [ext_resource type="Texture2D" uid="uid://v4esqbvus5y1" path="res://assets/backgrounds/bullet_r.png" id="12_blune"]
 [ext_resource type="FontFile" uid="uid://oyusilc8p1j8" path="res://assets/fonts/ARCADECLASSIC.TTF" id="12_th5th"]
 [ext_resource type="Texture2D" uid="uid://d0iuyx6jj847d" path="res://assets/ui/heart.png" id="13_7smn1"]
+[ext_resource type="Script" uid="uid://dn7lndnspbwwc" path="res://scripts/sound_effects.gd" id="15_raeie"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_hujxm"]
 shader = ExtResource("2_hujxm")
@@ -198,9 +199,9 @@ text = "Restart"
 
 [node name="AmmoContainer" type="HBoxContainer" parent="UI" unique_id=1726729538]
 offset_left = 645.0
-offset_top = 9.0
+offset_top = 7.0
 offset_right = 834.0
-offset_bottom = 50.0
+offset_bottom = 48.0
 theme_override_constants/separation = 6
 
 [node name="AmmoIcon" type="TextureRect" parent="UI/AmmoContainer" unique_id=1106042196]
@@ -217,4 +218,7 @@ text = "20/25"
 
 [node name="EnemySpawnTimer" type="Timer" parent="." unique_id=1437888925]
 wait_time = 1.5
-autostart = true
+one_shot = true
+
+[node name="SoundEffects" type="Node" parent="." unique_id=64864067]
+script = ExtResource("15_raeie")

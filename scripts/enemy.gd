@@ -1,7 +1,8 @@
 extends Area2D
 
-signal destroyed(points)
+signal destroyed(points: int)
 signal hit_player
+signal damaged
 
 @export var min_speed: float = 70.0
 @export var max_speed: float = 110.0
@@ -17,11 +18,15 @@ var enemy_textures = [
 ]
 
 var speed: float
-
 var max_health: int = 1
 var health: int = 1
-
 var points: int = 10
+
+var difficulty_multiplier: float = 1.0
+var is_dead: bool = false
+
+var flash_material: ShaderMaterial
+var flash_tween: Tween
 
 
 func _ready():
@@ -60,9 +65,9 @@ func _ready():
 	speed = randf_range(
 		min_speed,
 		max_speed
-	)
+	) * difficulty_multiplier
 
-	# Health bar setup
+	# Existing health bar
 	health_bar.min_value = 0
 	health_bar.max_value = max_health
 	health_bar.value = health
@@ -70,38 +75,107 @@ func _ready():
 	health_bar.show_percentage = false
 	health_bar.show()
 
-	area_entered.connect(_on_area_entered)
-	body_entered.connect(_on_body_entered)
+	# Create the white hit-flash effect
+	setup_hit_effect()
+
+	if not area_entered.is_connected(_on_area_entered):
+		area_entered.connect(_on_area_entered)
+
+	if not body_entered.is_connected(_on_body_entered):
+		body_entered.connect(_on_body_entered)
 
 
 func _physics_process(delta):
 	position.y += speed * delta
 
-	if position.y > 650:
+	if position.y > get_viewport_rect().size.y + 110.0:
 		queue_free()
 
 
+func setup_hit_effect():
+	var flash_shader := Shader.new()
+
+	flash_shader.code = """
+	shader_type canvas_item;
+
+	uniform float flash_amount = 0.0;
+
+	void fragment() {
+		vec4 original = COLOR;
+
+		original.rgb = mix(
+			original.rgb,
+			vec3(1.0),
+			flash_amount
+		);
+
+		COLOR = original;
+	}
+	"""
+
+	flash_material = ShaderMaterial.new()
+	flash_material.shader = flash_shader
+
+	sprite.material = flash_material
+
+
+func play_hit_effect():
+	if flash_tween != null and flash_tween.is_valid():
+		flash_tween.kill()
+
+	flash_material.set_shader_parameter(
+		"flash_amount",
+		1.0
+	)
+
+	flash_tween = create_tween()
+
+	flash_tween.tween_property(
+		flash_material,
+		"shader_parameter/flash_amount",
+		0.0,
+		0.12
+	)
+
+
 func _on_area_entered(area):
-	if area.is_in_group("bullet"):
-		# Remove bullet
-		area.queue_free()
+	if is_dead or not is_physics_processing():
+		return
 
-		# Damage enemy
-		health -= 1
+	if not area.is_in_group("bullet"):
+		return
 
-		if health < 0:
-			health = 0
+	if area.is_queued_for_deletion():
+		return
 
-		# Update health bar
-		health_bar.value = health
+	# Remove the bullet
+	area.queue_free()
 
-		# Destroy enemy when HP reaches zero
-		if health <= 0:
-			destroyed.emit(points)
-			queue_free()
+	# Reduce health
+	health = maxi(health - 1, 0)
+
+	health_bar.value = health
+
+	if health <= 0:
+		is_dead = true
+
+		# Inform Main that the enemy was destroyed
+		destroyed.emit(points)
+
+		queue_free()
+
+	else:
+		play_hit_effect()
+		damaged.emit()
 
 
 func _on_body_entered(body):
+	if is_dead or not is_physics_processing():
+		return
+
 	if body.is_in_group("player"):
+		is_dead = true
+
 		hit_player.emit()
+
 		queue_free()
