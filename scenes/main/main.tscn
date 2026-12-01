@@ -9,8 +9,6 @@
 [ext_resource type="Texture2D" uid="uid://b6541euci5cth" path="res://assets/backgrounds/mars_r.png" id="4_ow5a4"]
 [ext_resource type="Texture2D" uid="uid://bs84m33ifyc82" path="res://assets/backgrounds/venus_r.png" id="5_ow5a4"]
 [ext_resource type="Script" uid="uid://dst2syhqkwgr8" path="res://scripts/mobile_controls.gd" id="8_a8run"]
-[ext_resource type="Texture2D" uid="uid://cu6k4dn8ictro" path="res://assets/backgrounds/Joystickbase_r.png" id="8_b1x3f"]
-[ext_resource type="Texture2D" uid="uid://ufaivvwij0ri" path="res://assets/backgrounds/joystick_knob_r.png" id="9_a8run"]
 [ext_resource type="FontFile" uid="uid://oyusilc8p1j8" path="res://assets/fonts/ARCADECLASSIC.TTF" id="12_th5th"]
 [ext_resource type="Texture2D" uid="uid://d0iuyx6jj847d" path="res://assets/ui/heart.png" id="13_7smn1"]
 [ext_resource type="Texture2D" uid="uid://dimphbdksrlom" path="res://assets/backgrounds/ammo_icon.png" id="14_nvumn"]
@@ -77,49 +75,6 @@ position = Vector2(480, 470)
 
 [node name="UI" type="CanvasLayer" parent="." unique_id=1011089343]
 layer = 2
-
-[node name="MobileControls" type="Control" parent="UI" unique_id=1205800329]
-visible = false
-layout_mode = 3
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-script = ExtResource("8_a8run")
-metadata/_edit_use_anchors_ = true
-
-[node name="JoystickBase" type="TextureRect" parent="UI/MobileControls" unique_id=570536501]
-layout_mode = 1
-anchors_preset = -1
-anchor_left = 1.475
-anchor_top = 9.425
-anchor_right = 3.975
-anchor_bottom = 11.925
-offset_right = 40.0
-offset_bottom = 40.0
-texture = ExtResource("8_b1x3f")
-metadata/_edit_use_anchors_ = true
-
-[node name="JoystickKnob" type="TextureRect" parent="UI/MobileControls" unique_id=1177207351]
-layout_mode = 1
-anchors_preset = -1
-anchor_left = 1.45
-anchor_top = 9.35
-anchor_right = 1.45
-anchor_bottom = 9.35
-offset_left = 22.0
-offset_top = 25.0
-offset_right = 118.0
-offset_bottom = 121.0
-texture = ExtResource("9_a8run")
-metadata/_edit_use_anchors_ = true
-
-[node name="FireButton" type="TextureButton" parent="UI/MobileControls" unique_id=1718191537 groups=["fire_button"]]
-layout_mode = 0
-offset_right = 40.0
-offset_bottom = 40.0
-metadata/_edit_use_anchors_ = true
 
 [node name="ScoreLabel" type="Label" parent="UI" unique_id=1837216732]
 offset_left = 804.0
@@ -250,3 +205,11 @@ script = ExtResource("21_pg34l")
 
 [node name="SoundLibrary" type="Node" parent="." unique_id=180736251]
 script = ExtResource("22_m4h2d")
+
+[node name="MobileControls" type="Control" parent="." unique_id=644799118]
+layout_mode = 3
+anchors_preset = 0
+offset_right = 40.0
+offset_bottom = 40.0
+script = ExtResource("8_a8run")
+force_mobile_controls = true
