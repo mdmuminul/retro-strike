@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width,
+                   initial-scale=1.0,
+                   viewport-fit=cover">
+
+    <meta name="theme-color" content="#080f21">
+
+    <title>Retro Strike — Defend the Galaxy</title>
+
+    $GODOT_HEAD_INCLUDE
+
+    <style>
+
+        :root {
+            color-scheme: dark;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #080f21;
+            font-family: Arial, sans-serif;
+            overscroll-behavior: none;
+        }
+
+        #canvas {
+            display: block;
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            outline: none;
+            touch-action: none;
+        }
+
+        #launch-screen,
+        #rotate-screen,
+        #loading-screen {
+
+            position: fixed;
+            inset: 0;
+
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+
+            padding: 24px;
+
+            text-align: center;
+
+            background:
+                radial-gradient(
+                    ellipse at center,
+                    #183353 0%,
+                    #080f21 70%
+                );
+
+            z-index: 100;
+        }
+
+        #rotate-screen {
+            z-index: 110;
+        }
+
+        #loading-screen {
+            z-index: 90;
+        }
+
+        [hidden] {
+            display: none !important;
+        }
+
+        h1 {
+
+            margin: 12px 0;
+
+            font-size: clamp(32px, 6vw, 64px);
+
+            letter-spacing: 5px;
+
+            color: #9eeaff;
+
+            text-shadow:
+                0 0 24px rgba(80, 210, 255, 0.4);
+        }
+
+        h2 {
+            color: #effaff;
+            font-size: 22px;
+            letter-spacing: 2px;
+        }
+
+        p {
+
+            color: #8ca7c4;
+
+            font-size: 14px;
+
+            line-height: 1.6;
+
+            max-width: 380px;
+        }
+
+        .subtitle {
+
+            color: #8ca7c4;
+
+            font-size: 12px;
+
+            letter-spacing: 4px;
+        }
+
+        button {
+
+            min-width: 220px;
+
+            margin-top: 20px;
+
+            padding: 15px 24px;
+
+            border: 1px solid #78e6ff;
+
+            border-radius: 6px;
+
+            background: #176383;
+
+            color: #effaff;
+
+            font-size: 14px;
+
+            font-weight: bold;
+
+            letter-spacing: 1px;
+
+            cursor: pointer;
+
+            touch-action: manipulation;
+        }
+
+        button:hover {
+            background: #237ca0;
+        }
+
+        button:active {
+            background: #103b53;
+        }
+
+        .phone-icon {
+
+            width: 46px;
+
+            height: 78px;
+
+            border: 3px solid #9eeaff;
+
+            border-radius: 8px;
+
+            margin-bottom: 20px;
+
+            position: relative;
+
+            animation:
+                rotate-phone 2.5s ease-in-out infinite;
+        }
+
+        .phone-icon::after {
+
+            content: "";
+
+            position: absolute;
+
+            bottom: 5px;
+
+            left: 50%;
+
+            width: 12px;
+
+            height: 3px;
+
+            border-radius: 2px;
+
+            transform: translateX(-50%);
+
+            background: #9eeaff;
+        }
+
+        @keyframes rotate-phone {
+
+            0%, 15% {
+                transform: rotate(0deg);
+            }
+
+            60%, 85% {
+                transform: rotate(90deg);
+            }
+
+            100% {
+                transform: rotate(0deg);
+            }
+        }
+
+        .progress-container {
+
+            width: min(300px, 75vw);
+
+            height: 6px;
+
+            margin: 20px;
+
+            border-radius: 6px;
+
+            background: #26394e;
+
+            overflow: hidden;
+        }
+
+        #progress-bar {
+
+            width: 0%;
+
+            height: 100%;
+
+            background: #58d4ef;
+
+            transition: width 0.2s ease;
+        }
+
+        #loading-text {
+            font-size: 13px;
+            color: #9eeaff;
+        }
+
+        #error-message {
+
+            color: #ff8995;
+
+            white-space: pre-wrap;
+
+            max-width: 85vw;
+        }
+
+    </style>
+
+</head>
+
+<body>
+
+    <!-- GODOT GAME CANVAS -->
+
+    <canvas id="canvas" tabindex="0">
+        Your browser does not support HTML5 Canvas.
+    </canvas>
+
+
+    <!-- MOBILE LAUNCH SCREEN -->
+
+    <div id="launch-screen" hidden>
+
+        <h1>RETRO STRIKE</h1>
+
+        <div class="subtitle">
+            DEFEND THE GALAXY
+        </div>
+
+        <p>
+            Play in landscape orientation for the best
+            touchscreen gaming experience.
+        </p>
+
+        <button id="launch-button">
+            PLAY IN LANDSCAPE
+        </button>
+
+    </div>
+
+
+    <!-- PORTRAIT ORIENTATION WARNING -->
+
+    <div id="rotate-screen" hidden>
+
+        <div class="phone-icon"></div>
+
+        <h2>ROTATE YOUR DEVICE</h2>
+
+        <p>
+            Turn your phone horizontally to continue playing.
+            Disable your phone's rotation lock if necessary.
+        </p>
+
+        <button id="rotate-button">
+            SWITCH TO LANDSCAPE
+        </button>
+
+    </div>
+
+
+    <!-- GAME LOADING SCREEN -->
+
+    <div id="loading-screen" hidden>
+
+        <h1>RETRO STRIKE</h1>
+
+        <div class="subtitle">
+            INITIALIZING MISSION
+        </div>
+
+        <div class="progress-container">
+            <div id="progress-bar"></div>
+        </div>
+
+        <div id="loading-text">Loading game...</div>
+
+        <p id="error-message" hidden></p>
+
+    </div>
+
+
+    <!-- GODOT ENGINE -->
+
+    <script src="$GODOT_URL"></script>
+
+    <script>
+
+        const GODOT_CONFIG = $GODOT_CONFIG;
+
+        const engine = new Engine(GODOT_CONFIG);
+
+        const canvas =
+            document.getElementById("canvas");
+
+        const launchScreen =
+            document.getElementById("launch-screen");
+
+        const rotateScreen =
+            document.getElementById("rotate-screen");
+
+        const loadingScreen =
+            document.getElementById("loading-screen");
+
+        const progressBar =
+            document.getElementById("progress-bar");
+
+        const loadingText =
+            document.getElementById("loading-text");
+
+        const errorMessage =
+            document.getElementById("error-message");
+
+
+        // =====================================
+        // DEVICE DETECTION
+        // =====================================
+
+        const isMobile =
+
+            /Android|iPhone|iPad|iPod|Mobile/i.test(
+                navigator.userAgent
+            )
+
+            ||
+
+            (
+                navigator.platform === "MacIntel"
+                && navigator.maxTouchPoints > 1
+            )
+
+            ||
+
+            (
+                window.matchMedia(
+                    "(pointer: coarse)"
+                ).matches
+            );
+
+
+        let gameStarted = false;
+
+        let gameReady = false;
+
+        let launchRequested = false;
+
+
+        // =====================================
+        // ORIENTATION DETECTION
+        // =====================================
+
+        function isLandscape() {
+
+            return window.matchMedia(
+                "(orientation: landscape)"
+            ).matches;
+
+        }
+
+
+        // =====================================
+        // FULLSCREEN AND LANDSCAPE REQUEST
+        // =====================================
+
+        async function requestLandscape() {
+
+            const element = document.documentElement;
+
+            // Request fullscreen first.
+
+            try {
+
+                if (
+                    !document.fullscreenElement &&
+                    element.requestFullscreen
+                ) {
+
+                    await element.requestFullscreen();
+
+                } else if (
+                    !document.webkitFullscreenElement &&
+                    element.webkitRequestFullscreen
+                ) {
+
+                    await element.webkitRequestFullscreen();
+
+                }
+
+            } catch (error) {
+
+                console.log(
+                    "Fullscreen unavailable:",
+                    error
+                );
+
+            }
+
+
+            // Request landscape orientation.
+
+            try {
+
+                if (
+                    screen.orientation &&
+                    typeof screen.orientation.lock
+                        === "function"
+                ) {
+
+                    await screen.orientation.lock(
+                        "landscape"
+                    );
+
+                    console.log(
+                        "Landscape orientation locked"
+                    );
+
+                }
+
+            } catch (error) {
+
+                console.log(
+                    "Orientation lock unavailable:",
+                    error
+                );
+
+            }
+
+            updateOrientation();
+
+        }
+
+
+        // =====================================
+        // UPDATE ORIENTATION
+        // =====================================
+
+        function updateOrientation() {
+
+            if (!isMobile) {
+
+                rotateScreen.hidden = true;
+
+                return;
+
+            }
+
+            if (!launchRequested) {
+
+                return;
+
+            }
+
+            if (isLandscape()) {
+
+                rotateScreen.hidden = true;
+
+                if (!gameStarted) {
+
+                    startGame();
+
+                } else if (gameReady) {
+
+                    canvas.focus();
+
+                }
+
+            } else {
+
+                rotateScreen.hidden = false;
+
+                canvas.blur();
+
+            }
+
+        }
+
+
+        // =====================================
+        // START GODOT GAME
+        // =====================================
+
+        async function startGame() {
+
+            if (gameStarted) {
+
+                return;
+
+            }
+
+            gameStarted = true;
+
+            launchScreen.hidden = true;
+
+            rotateScreen.hidden = true;
+
+            loadingScreen.hidden = false;
+
+            try {
+
+                await engine.startGame({
+
+                    canvas: canvas,
+
+                    canvasResizePolicy: 2,
+
+                    onProgress: function(current, total) {
+
+                        if (total > 0) {
+
+                            const percentage =
+                                Math.round(
+                                    current / total * 100
+                                );
+
+                            progressBar.style.width =
+                                percentage + "%";
+
+                            loadingText.textContent =
+                                "Loading... "
+                                + percentage
+                                + "%";
+
+                        }
+
+                    }
+
+                });
+
+                gameReady = true;
+
+                loadingScreen.hidden = true;
+
+                canvas.focus();
+
+                updateOrientation();
+
+            } catch (error) {
+
+                loadingText.textContent =
+                    "Unable to initialize the game";
+
+                errorMessage.hidden = false;
+
+                errorMessage.textContent =
+                    String(error);
+
+                console.error(error);
+
+            }
+
+        }
+
+
+        // =====================================
+        // MOBILE LAUNCH BUTTON
+        // =====================================
+
+        document.getElementById(
+            "launch-button"
+        ).addEventListener("click", async function() {
+
+            launchRequested = true;
+
+            launchScreen.hidden = true;
+
+            await requestLandscape();
+
+            updateOrientation();
+
+        });
+
+
+        // =====================================
+        // RETRY LANDSCAPE REQUEST
+        // =====================================
+
+        document.getElementById(
+            "rotate-button"
+        ).addEventListener("click", async function() {
+
+            await requestLandscape();
+
+            updateOrientation();
+
+        });
+
+
+        // =====================================
+        // ORIENTATION CHANGE EVENTS
+        // =====================================
+
+        window.addEventListener(
+            "resize",
+            updateOrientation
+        );
+
+        window.matchMedia(
+            "(orientation: landscape)"
+        ).addEventListener(
+            "change",
+            updateOrientation
+        );
+
+        document.addEventListener(
+            "fullscreenchange",
+            updateOrientation
+        );
+
+        if (screen.orientation) {
+
+            screen.orientation.addEventListener(
+                "change",
+                updateOrientation
+            );
+
+        }
+
+
+        // =====================================
+        // INITIAL DEVICE BEHAVIOR
+        // =====================================
+
+        if (isMobile) {
+
+            // A user interaction is required before
+            // requesting browser fullscreen.
+
+            launchScreen.hidden = false;
+
+        } else {
+
+            // Desktop players start normally.
+
+            startGame();
+
+        }
+
+    </script>
+
+</body>
+
+</html>
