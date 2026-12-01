@@ -1,3 +1,19 @@
 # Godot 4+ specific ignores
 .godot/
 /android/
+
+# Generated Godot files
+.godot/
+
+# Exported builds
+/build/
+/web-build/
+/exports/
+
+# Temporary files
+*.tmp
+*.log
+
+# Local credentials
+.env
+.env.*

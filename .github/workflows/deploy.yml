@@ -1,0 +1,112 @@
+name: Deploy Retro Strike
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: "4.7.2"
+  GODOT_RELEASE: "stable"
+
+jobs:
+  build:
+    name: Build Retro Strike
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Install Godot Engine
+        run: |
+          VERSION="${GODOT_VERSION}-${GODOT_RELEASE}"
+          BASE="https://github.com/godotengine/godot/releases/download/${VERSION}"
+
+          curl -fL "${BASE}/Godot_v${VERSION}_linux.x86_64.zip" \
+            -o /tmp/godot.zip
+
+          unzip -q /tmp/godot.zip -d /tmp/godot-engine
+
+          chmod +x "/tmp/godot-engine/Godot_v${VERSION}_linux.x86_64"
+
+          sudo mv "/tmp/godot-engine/Godot_v${VERSION}_linux.x86_64" \
+            /usr/local/bin/godot
+
+          godot --version
+
+      - name: Cache export templates
+        id: templates-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-templates-${{ env.GODOT_VERSION }}-${{ env.GODOT_RELEASE }}
+
+      - name: Install export templates
+        if: steps.templates-cache.outputs.cache-hit != 'true'
+        run: |
+          VERSION="${GODOT_VERSION}-${GODOT_RELEASE}"
+          BASE="https://github.com/godotengine/godot/releases/download/${VERSION}"
+
+          curl -fL "${BASE}/Godot_v${VERSION}_export_templates.tpz" \
+            -o /tmp/templates.tpz
+
+          unzip -q /tmp/templates.tpz -d /tmp/godot-templates
+
+          TARGET="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}"
+
+          mkdir -p "$TARGET"
+
+          cp -a /tmp/godot-templates/templates/. "$TARGET/"
+
+      - name: Import project assets
+        run: |
+          godot --headless --editor --path . --import
+
+      - name: Build Web version
+        run: |
+          mkdir -p "$RUNNER_TEMP/retro-strike-web"
+
+          godot --headless --path . \
+            --export-release "Web" \
+            "$RUNNER_TEMP/retro-strike-web/index.html"
+
+          test -s "$RUNNER_TEMP/retro-strike-web/index.html"
+          test -s "$RUNNER_TEMP/retro-strike-web/index.wasm"
+          test -s "$RUNNER_TEMP/retro-strike-web/index.pck"
+
+          touch "$RUNNER_TEMP/retro-strike-web/.nojekyll"
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload game build
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/retro-strike-web
+
+  deploy:
+    name: Publish Retro Strike
+    needs: build
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
