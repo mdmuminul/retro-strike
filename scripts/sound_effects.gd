@@ -1,3 +1,4 @@
+
 extends Node
 
 # =====================================
@@ -9,39 +10,88 @@ const MAX_VOICES: int = 16
 const AUDIO_SAVE_PATH = "user://retro_audio.cfg"
 
 @export_group("Audio Volume")
-@export_range(0.0, 1.0, 0.05) var master_volume: float = 0.80
-@export_range(0.0, 1.0, 0.05) var music_volume: float = 0.30
-@export_range(0.0, 1.0, 0.05) var effects_volume: float = 0.75
-@export_range(0.0, 1.0, 0.05) var interface_volume: float = 0.45
+
+@export_range(0.0, 1.0, 0.05)
+var master_volume: float = 0.80
+
+@export_range(0.0, 1.0, 0.05)
+var music_volume: float = 0.30
+
+@export_range(0.0, 1.0, 0.05)
+var effects_volume: float = 0.75
+
+@export_range(0.0, 1.0, 0.05)
+var interface_volume: float = 0.45
+
+
+# =====================================
+# AUDIO RESOURCE CACHE
+# =====================================
+
+# Preserve generated sound effects between
+# game scene restarts.
+static var cached_sounds: Dictionary = {}
 
 var sounds: Dictionary = {}
+
 var active_voices: Array[AudioStreamPlayer] = []
 
 var rng := RandomNumberGenerator.new()
 
+
+# =====================================
+# AVAILABLE SOUND EFFECTS
+# =====================================
+
 var effect_names := [
+
 	"shoot",
+
 	"hit",
+
 	"explosion",
+
 	"player_damage",
+
 	"reload",
+
 	"reload_complete",
+
 	"low_ammo",
+
 	"level_up",
+
 	"game_start",
+
 	"pause",
+
 	"resume",
+
 	"hover",
+
 	"click",
+
 	"game_over",
+
 	"high_score"
+
 ]
 
+
+# =====================================
+# INTERFACE SOUND CATEGORY
+# =====================================
+
 var interface_effects := [
+
 	"hover",
+
 	"click",
+
 	"pause",
+
 	"resume"
+
 ]
 
 
@@ -57,14 +107,48 @@ func _ready():
 
 	load_audio_settings()
 
+	var generated_count: int = 0
+
+	# Generate sounds only when they are
+	# not already available in the cache.
 	for effect_name in effect_names:
 
-		sounds[effect_name] = generate_sound(
-			effect_name
+		if not cached_sounds.has(effect_name):
+
+			cached_sounds[effect_name] = generate_sound(
+				effect_name
+			)
+
+			generated_count += 1
+
+		sounds[effect_name] = (
+			cached_sounds[effect_name]
 		)
 
-	print("Advanced Retro Strike audio initialized")
-	print("Generated sound effects: ", sounds.size())
+	print(
+		"Retro Strike Milestone 6 SoundEffects initialized"
+	)
+
+	print(
+		"Available sound effects: ",
+		sounds.size()
+	)
+
+	print(
+		"Newly generated sounds: ",
+		generated_count
+	)
+
+	print(
+		"Reused cached sounds: ",
+		sounds.size() - generated_count
+	)
+
+	if OS.has_feature("web"):
+
+		print(
+			"Web audio stream playback enabled"
+		)
 
 
 # =====================================
@@ -73,22 +157,33 @@ func _ready():
 
 func play_effect(effect_name: String):
 
+	# Ignore unknown sound effects.
 	if not sounds.has(effect_name):
+
 		return
 
+	# Respect the global sound preference.
 	if not is_sound_enabled():
+
 		return
 
-	var category_volume := effects_volume
+	var category_volume: float = effects_volume
 
+	# Interface sounds have an independent
+	# volume category.
 	if effect_name in interface_effects:
+
 		category_volume = interface_volume
 
-	var final_volume := (
-		master_volume * category_volume
+	var final_volume := clampf(
+		master_volume * category_volume,
+		0.0,
+		1.0
 	)
 
+	# Avoid creating inaudible audio players.
 	if final_volume <= 0.001:
+
 		return
 
 	clean_voice_list()
@@ -96,7 +191,9 @@ func play_effect(effect_name: String):
 	# Limit simultaneous sound effects.
 	if active_voices.size() >= MAX_VOICES:
 
-		var oldest_voice = active_voices.pop_front()
+		var oldest_voice = (
+			active_voices.pop_front()
+		)
 
 		if is_instance_valid(oldest_voice):
 
@@ -104,41 +201,64 @@ func play_effect(effect_name: String):
 
 			oldest_voice.queue_free()
 
+	# Create the sound-effect player.
 	var audio := AudioStreamPlayer.new()
 
-	audio.process_mode = Node.PROCESS_MODE_ALWAYS
+	audio.process_mode = (
+		Node.PROCESS_MODE_ALWAYS
+	)
 
+	# =================================
+	# WEB / IPAD AUDIO COMPATIBILITY
+	# =================================
+
+	if OS.has_feature("web"):
+
+		audio.playback_type = (
+			AudioServer.PLAYBACK_TYPE_STREAM
+		)
+
+	# Use the existing cached sound resource.
 	audio.stream = sounds[effect_name]
 
 	audio.volume_db = linear_to_db(
 		maxf(final_volume, 0.001)
 	)
 
-	# Randomized pitch for natural variation.
+	# =================================
+	# RANDOMIZED PITCH
+	# =================================
+
+	# Add subtle variation to frequently
+	# repeated gameplay sound effects.
 	match effect_name:
 
 		"shoot":
 
 			audio.pitch_scale = rng.randf_range(
-				0.92, 1.08
+				0.92,
+				1.08
 			)
 
 		"hit":
 
 			audio.pitch_scale = rng.randf_range(
-				0.88, 1.12
+				0.88,
+				1.12
 			)
 
 		"explosion":
 
 			audio.pitch_scale = rng.randf_range(
-				0.85, 1.05
+				0.85,
+				1.05
 			)
 
 		"player_damage":
 
 			audio.pitch_scale = rng.randf_range(
-				0.95, 1.05
+				0.95,
+				1.05
 			)
 
 		_:
@@ -164,9 +284,11 @@ func is_sound_enabled() -> bool:
 
 	var main = get_parent()
 
-	if main != null:
+	if is_instance_valid(main):
 
-		var enabled = main.get("sound_enabled")
+		var enabled = main.get(
+			"sound_enabled"
+		)
 
 		if enabled != null:
 
@@ -197,15 +319,33 @@ func clean_voice_list():
 
 			active_voices.remove_at(i)
 
+		elif not voice.playing:
 
-func _on_voice_finished(audio: AudioStreamPlayer):
+			active_voices.remove_at(i)
+
+			voice.queue_free()
+
+
+# =====================================
+# COMPLETED AUDIO PLAYBACK
+# =====================================
+
+func _on_voice_finished(
+	audio: AudioStreamPlayer
+):
 
 	active_voices.erase(audio)
 
 	if is_instance_valid(audio):
 
-		audio.queue_free()
+		if not audio.is_queued_for_deletion():
 
+			audio.queue_free()
+
+
+# =====================================
+# STOP ALL ACTIVE SOUND EFFECTS
+# =====================================
 
 func stop_all_effects():
 
@@ -215,61 +355,97 @@ func stop_all_effects():
 
 			audio.stop()
 
-			audio.queue_free()
+			if not audio.is_queued_for_deletion():
+
+				audio.queue_free()
 
 	active_voices.clear()
+
+
+# =====================================
+# CLEANUP ON SCENE EXIT
+# =====================================
+
+func _exit_tree():
+
+	stop_all_effects()
+
+	# Clear scene-specific references only.
+	# Static cached_sounds remains available
+	# for the next game scene.
+	sounds.clear()
 
 
 # =====================================
 # SOUND GENERATION
 # =====================================
 
-func generate_sound(effect_name: String) -> AudioStreamWAV:
+func generate_sound(
+	effect_name: String
+) -> AudioStreamWAV:
 
 	var duration: float = 0.2
+
+	# =================================
+	# SOUND EFFECT DURATIONS
+	# =================================
 
 	match effect_name:
 
 		"shoot":
+
 			duration = 0.18
 
 		"hit":
+
 			duration = 0.13
 
 		"explosion":
+
 			duration = 0.85
 
 		"player_damage":
+
 			duration = 0.42
 
 		"reload":
+
 			duration = 0.65
 
 		"reload_complete":
+
 			duration = 0.35
 
 		"low_ammo":
+
 			duration = 0.24
 
 		"level_up":
+
 			duration = 0.80
 
 		"game_start":
+
 			duration = 0.80
 
 		"pause", "resume":
+
 			duration = 0.23
 
 		"hover":
+
 			duration = 0.045
 
 		"click":
+
 			duration = 0.09
 
 		"game_over":
+
 			duration = 1.40
 
 		"high_score":
+
 			duration = 1.20
 
 	var sample_count := int(
@@ -278,11 +454,18 @@ func generate_sound(effect_name: String) -> AudioStreamWAV:
 
 	var data := PackedByteArray()
 
-	data.resize(sample_count * 2)
+	data.resize(
+		sample_count * 2
+	)
 
 	var filtered_noise: float = 0.0
 
 	var previous_noise: float = 0.0
+
+
+	# =================================
+	# GENERATE AUDIO SAMPLES
+	# =================================
 
 	for i in range(sample_count):
 
@@ -291,7 +474,8 @@ func generate_sound(effect_name: String) -> AudioStreamWAV:
 		var progress := t / duration
 
 		var noise := rng.randf_range(
-			-1.0, 1.0
+			-1.0,
+			1.0
 		)
 
 		# Low-frequency noise.
@@ -413,9 +597,12 @@ func generate_sound(effect_name: String) -> AudioStreamWAV:
 				sample = (
 					sub_bass * 0.38
 					* exp(-t * 5.0)
+
 					+ shockwave * 0.20
 					* exp(-t * 9.0)
+
 					+ initial_crack * 0.45
+
 					+ rumble * 0.75
 				)
 
@@ -507,7 +694,10 @@ func generate_sound(effect_name: String) -> AudioStreamWAV:
 
 				var pulse := 1.0
 
-				if progress > 0.42 and progress < 0.55:
+				if (
+					progress > 0.42
+					and progress < 0.55
+				):
 
 					pulse = 0.0
 
@@ -554,6 +744,7 @@ func generate_sound(effect_name: String) -> AudioStreamWAV:
 				sample = (
 					launch * 0.14
 					* sin(PI * progress)
+
 					+ notes * 0.35
 				)
 
@@ -649,6 +840,7 @@ func generate_sound(effect_name: String) -> AudioStreamWAV:
 
 				sample = (
 					melody * 0.38
+
 					+ dark_bass * 0.16
 					* exp(-progress * 3.0)
 				)
@@ -671,7 +863,7 @@ func generate_sound(effect_name: String) -> AudioStreamWAV:
 		# FINAL AUDIO PROCESSING
 		# =====================================
 
-		# Smooth attack.
+		# Smooth attack to prevent clicks.
 		var attack := minf(
 			t / 0.004,
 			1.0
@@ -686,12 +878,14 @@ func generate_sound(effect_name: String) -> AudioStreamWAV:
 
 		sample *= attack * release
 
-		# Gentle soft clipping.
+		# Gentle soft clipping to avoid
+		# excessive audio peaks.
 		sample = tanh(
 			sample * 1.10
 		)
 
-		# Convert to 16-bit PCM audio.
+		# Convert floating-point audio
+		# to signed 16-bit PCM.
 		var pcm := int(
 			clampf(
 				sample,
@@ -719,6 +913,10 @@ func generate_sound(effect_name: String) -> AudioStreamWAV:
 	stream.mix_rate = SAMPLE_RATE
 
 	stream.stereo = false
+
+	stream.loop_mode = (
+		AudioStreamWAV.LOOP_DISABLED
+	)
 
 	stream.data = data
 
@@ -753,7 +951,9 @@ func sweep(
 # MIDI FREQUENCY CONVERSION
 # =====================================
 
-func midi_frequency(note: int) -> float:
+func midi_frequency(
+	note: int
+) -> float:
 
 	return 440.0 * pow(
 		2.0,
@@ -771,11 +971,16 @@ func melody_sample(
 	note_duration: float
 ) -> float:
 
+	if note_duration <= 0.0:
+
+		return 0.0
+
 	var index := floori(
 		t / note_duration
 	)
 
-	if index >= notes.size():
+	if index < 0 or index >= notes.size():
+
 		return 0.0
 
 	var local_time := fmod(
@@ -793,7 +998,9 @@ func melody_sample(
 
 	var waveform := (
 		sin(phase) * 0.75
+
 		+ sin(phase * 2.0) * 0.18
+
 		+ sin(phase * 3.0) * 0.07
 	)
 
@@ -831,25 +1038,25 @@ func save_audio_settings():
 	config.set_value(
 		"audio",
 		"master",
-		master_volume
+		clampf(master_volume, 0.0, 1.0)
 	)
 
 	config.set_value(
 		"audio",
 		"music",
-		music_volume
+		clampf(music_volume, 0.0, 1.0)
 	)
 
 	config.set_value(
 		"audio",
 		"effects",
-		effects_volume
+		clampf(effects_volume, 0.0, 1.0)
 	)
 
 	config.set_value(
 		"audio",
 		"interface",
-		interface_volume
+		clampf(interface_volume, 0.0, 1.0)
 	)
 
 	if config.save(AUDIO_SAVE_PATH) != OK:
@@ -868,9 +1075,11 @@ func load_audio_settings():
 	var config := ConfigFile.new()
 
 	if config.load(AUDIO_SAVE_PATH) != OK:
+
 		return
 
 	master_volume = clampf(
+
 		float(
 			config.get_value(
 				"audio",
@@ -878,11 +1087,13 @@ func load_audio_settings():
 				0.80
 			)
 		),
+
 		0.0,
 		1.0
 	)
 
 	music_volume = clampf(
+
 		float(
 			config.get_value(
 				"audio",
@@ -890,11 +1101,13 @@ func load_audio_settings():
 				0.30
 			)
 		),
+
 		0.0,
 		1.0
 	)
 
 	effects_volume = clampf(
+
 		float(
 			config.get_value(
 				"audio",
@@ -902,11 +1115,13 @@ func load_audio_settings():
 				0.75
 			)
 		),
+
 		0.0,
 		1.0
 	)
 
 	interface_volume = clampf(
+
 		float(
 			config.get_value(
 				"audio",
@@ -914,6 +1129,7 @@ func load_audio_settings():
 				0.45
 			)
 		),
+
 		0.0,
 		1.0
 	)

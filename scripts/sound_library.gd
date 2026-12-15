@@ -1,3 +1,4 @@
+
 extends Node
 
 # =====================================
@@ -21,6 +22,7 @@ const MUTED = Color("#8CA7C4")
 const GOLD = Color("#FFD66A")
 
 const PREVIEW_BUS = "RetroStrikePreview"
+const SPECTRUM_INTERVAL = 1.0 / 30.0
 
 
 # =====================================
@@ -28,7 +30,6 @@ const PREVIEW_BUS = "RetroStrikePreview"
 # =====================================
 
 const MUSIC_TRACKS = [
-
 	{
 		"id": "menu",
 		"name": "Deep Space",
@@ -36,7 +37,6 @@ const MUSIC_TRACKS = [
 		"category": "AMBIENT",
 		"bpm": "88 BPM"
 	},
-
 	{
 		"id": "gameplay",
 		"name": "Galactic Assault",
@@ -52,35 +52,20 @@ const MUSIC_TRACKS = [
 # =====================================
 
 const SOUND_TRACKS = [
-
 	["shoot", "Plasma Laser", "Spaceship weapon"],
-
 	["hit", "Enemy Impact", "Successful enemy hit"],
-
 	["explosion", "Cinematic Explosion", "Enemy destruction"],
-
 	["player_damage", "Player Damage", "Spaceship impact"],
-
 	["reload", "Energy Recharge", "Ammunition reloading"],
-
 	["reload_complete", "Reload Complete", "Weapon ready"],
-
 	["low_ammo", "Low Ammo Warning", "Ammunition alert"],
-
 	["level_up", "Difficulty Increase", "Next difficulty level"],
-
 	["game_start", "Mission Launch", "Start of gameplay"],
-
 	["pause", "Pause", "Gameplay paused"],
-
 	["resume", "Resume", "Gameplay resumed"],
-
 	["hover", "Button Hover", "Interface feedback"],
-
 	["click", "Button Click", "Interface selection"],
-
 	["game_over", "Mission Failed", "End of gameplay"],
-
 	["high_score", "New High Score", "Achievement reward"]
 ]
 
@@ -94,17 +79,13 @@ var audio_manager
 var sound_effects
 
 var initialized: bool = false
-
 var library_open: bool = false
 
 var previous_music_enabled: bool = true
 
 var selected_category: String = "music"
-
 var selected_track: String = ""
-
 var selected_name: String = ""
-
 var selected_description: String = ""
 
 
@@ -119,10 +100,12 @@ var spectrum_analyzer: AudioEffectSpectrumAnalyzerInstance
 var owns_preview_bus: bool = false
 
 var loop_music: bool = true
-
 var track_duration: float = 0.0
-
 var paused: bool = false
+
+var spectrum_update_timer: float = 0.0
+
+var spectrum_frequency_ranges: Array[Vector2] = []
 
 
 # =====================================
@@ -130,45 +113,33 @@ var paused: bool = false
 # =====================================
 
 var library_layer: CanvasLayer
-
 var overlay: Control
-
 var library_panel: PanelContainer
 
 var library_button: Button
-
 var music_button: Button
-
 var effects_button: Button
 
 var track_list: VBoxContainer
-
 var track_scroll: ScrollContainer
 
 var now_playing_label: Label
-
 var description_label: Label
-
 var status_label: Label
-
 var time_label: Label
 
 var progress_bar: ProgressBar
 
 var play_button: Button
-
 var stop_button: Button
-
 var loop_button: Button
 
 var volume_slider: HSlider
-
 var volume_label: Label
 
 var spectrum_container: HBoxContainer
 
 var spectrum_bars: Array[ColorRect] = []
-
 var spectrum_values: Array[float] = []
 
 var track_buttons: Dictionary = {}
@@ -191,27 +162,19 @@ func _initialize():
 
 	main = get_parent()
 
-	audio_manager = main.get_node_or_null(
-		"AudioManager"
-	)
+	audio_manager = main.get_node_or_null("AudioManager")
 
-	sound_effects = main.get_node_or_null(
-		"SoundEffects"
-	)
+	sound_effects = main.get_node_or_null("SoundEffects")
 
-	if audio_manager == null:
+	if not is_instance_valid(audio_manager):
 
-		push_error(
-			"SoundLibrary: AudioManager node missing"
-		)
+		push_error("SoundLibrary: AudioManager node missing")
 
 		return
 
-	if sound_effects == null:
+	if not is_instance_valid(sound_effects):
 
-		push_error(
-			"SoundLibrary: SoundEffects node missing"
-		)
+		push_error("SoundLibrary: SoundEffects node missing")
 
 		return
 
@@ -221,9 +184,7 @@ func _initialize():
 
 	add_menu_button()
 
-	get_viewport().size_changed.connect(
-		_resize_interface
-	)
+	get_viewport().size_changed.connect(_resize_interface)
 
 	initialized = true
 
@@ -231,9 +192,7 @@ func _initialize():
 
 	update_controls()
 
-	print(
-		"Retro Strike Sound Library initialized"
-	)
+	print("Retro Strike Milestone 6 Sound Library initialized")
 
 
 # =====================================
@@ -246,16 +205,21 @@ func create_preview_audio():
 
 	preview_player.name = "LibraryPreviewPlayer"
 
-	preview_player.process_mode = (
-		Node.PROCESS_MODE_ALWAYS
-	)
+	preview_player.process_mode = Node.PROCESS_MODE_ALWAYS
+
+	# Use Stream playback on Web exports.
+	# This allows audio bus processing and
+	# improves support for generated WAV audio.
+	if OS.has_feature("web"):
+
+		preview_player.playback_type = (
+			AudioServer.PLAYBACK_TYPE_STREAM
+		)
 
 	add_child(preview_player)
 
 	# Dedicated audio bus for visualization.
-	var bus_index := AudioServer.get_bus_index(
-		PREVIEW_BUS
-	)
+	var bus_index := AudioServer.get_bus_index(PREVIEW_BUS)
 
 	if bus_index == -1:
 
@@ -263,21 +227,13 @@ func create_preview_audio():
 
 		bus_index = AudioServer.bus_count - 1
 
-		AudioServer.set_bus_name(
-			bus_index,
-			PREVIEW_BUS
-		)
+		AudioServer.set_bus_name(bus_index, PREVIEW_BUS)
 
-		AudioServer.set_bus_send(
-			bus_index,
-			"Master"
-		)
+		AudioServer.set_bus_send(bus_index, "Master")
 
 		owns_preview_bus = true
 
-		var analyzer_effect := (
-			AudioEffectSpectrumAnalyzer.new()
-		)
+		var analyzer_effect := AudioEffectSpectrumAnalyzer.new()
 
 		analyzer_effect.fft_size = (
 			AudioEffectSpectrumAnalyzer.FFT_SIZE_1024
@@ -290,19 +246,23 @@ func create_preview_audio():
 
 	preview_player.bus = PREVIEW_BUS
 
-	if AudioServer.get_bus_effect_count(bus_index) > 0:
+	# Find the spectrum analyzer instance.
+	for effect_index in range(
+		AudioServer.get_bus_effect_count(bus_index)
+	):
 
-		spectrum_analyzer = (
-			AudioServer.get_bus_effect_instance(
-				bus_index,
-				0
-			)
-			as AudioEffectSpectrumAnalyzerInstance
+		var effect_instance = AudioServer.get_bus_effect_instance(
+			bus_index,
+			effect_index
 		)
 
-	preview_player.finished.connect(
-		_on_preview_finished
-	)
+		if effect_instance is AudioEffectSpectrumAnalyzerInstance:
+
+			spectrum_analyzer = effect_instance
+
+			break
+
+	preview_player.finished.connect(_on_preview_finished)
 
 	update_preview_volume()
 
@@ -313,31 +273,33 @@ func create_preview_audio():
 
 func _process(delta: float):
 
-	if not initialized:
+	if not initialized or not library_open:
+
 		return
 
-	if not library_open:
-		return
-
-	# Prevent the library from remaining open
-	# during active gameplay.
-	if int(main.state) not in [
-		STATE_MENU,
-		STATE_PAUSED
-	]:
+	# The library is only available from
+	# the main menu and pause menu.
+	if int(main.state) not in [STATE_MENU, STATE_PAUSED]:
 
 		close_library()
 
 		return
 
-	# Keep regular background music silent.
 	silence_background_music()
 
 	update_preview_volume()
 
 	update_playback_progress()
 
-	update_spectrum(delta)
+	# Update the spectrum at approximately 30 FPS
+	# instead of every rendered frame.
+	spectrum_update_timer += delta
+
+	if spectrum_update_timer >= SPECTRUM_INTERVAL:
+
+		update_spectrum(spectrum_update_timer)
+
+		spectrum_update_timer = 0.0
 
 
 # =====================================
@@ -346,15 +308,14 @@ func _process(delta: float):
 
 func _input(event):
 
-	if not initialized:
-		return
+	if not initialized or not library_open:
 
-	if not library_open:
 		return
 
 	if event is InputEventKey:
 
 		if not event.pressed or event.echo:
+
 			return
 
 		match event.keycode:
@@ -373,26 +334,38 @@ func _input(event):
 
 
 # =====================================
+# AUDIO ACTIVATION
+# =====================================
+
+func activate_audio():
+
+	if not is_instance_valid(audio_manager):
+
+		return
+
+	if audio_manager.has_method("unlock_audio"):
+
+		audio_manager.unlock_audio()
+
+
+# =====================================
 # ADD SOUND LIBRARY BUTTON
 # =====================================
 
 func add_menu_button():
 
-	var sound_button = main.get(
-		"menu_sound_button"
-	)
+	var sound_button = main.get("menu_sound_button")
 
-	if sound_button == null:
+	if not is_instance_valid(sound_button):
 
-		push_warning(
-			"SoundLibrary: Menu sound button missing"
-		)
+		push_warning("SoundLibrary: Menu sound button missing")
 
 		return
 
 	var button_parent = sound_button.get_parent()
 
 	if button_parent == null:
+
 		return
 
 	library_button = make_button(
@@ -413,29 +386,23 @@ func add_menu_button():
 
 	button_parent.add_child(library_button)
 
-	# Place after Audio Settings if available.
-	var insert_index: int = (
-		sound_button.get_index() + 1
-	)
+	var insert_index: int = sound_button.get_index() + 1
 
-	var settings_button = audio_manager.get(
-		"settings_button"
-	)
+	var settings_button = audio_manager.get("settings_button")
 
 	if is_instance_valid(settings_button):
 
-		insert_index = (
-			settings_button.get_index() + 1
-		)
+		insert_index = settings_button.get_index() + 1
 
 	button_parent.move_child(
 		library_button,
 		insert_index
 	)
 
-	library_button.pressed.connect(
-		open_library
-	)
+	library_button.pressed.connect(open_library)
+
+	# Milestone6Controller hides this original
+	# button and provides the new Settings entry.
 
 
 # =====================================
@@ -444,17 +411,14 @@ func add_menu_button():
 
 func create_library_interface():
 
-	# Independent CanvasLayer prevents
-	# interference from other menus.
+	# Independent CanvasLayer for the library.
 	library_layer = CanvasLayer.new()
 
 	library_layer.name = "SoundLibraryLayer"
 
 	library_layer.layer = 110
 
-	library_layer.process_mode = (
-		Node.PROCESS_MODE_ALWAYS
-	)
+	library_layer.process_mode = Node.PROCESS_MODE_ALWAYS
 
 	add_child(library_layer)
 
@@ -462,13 +426,9 @@ func create_library_interface():
 
 	overlay.name = "SoundLibraryOverlay"
 
-	overlay.mouse_filter = (
-		Control.MOUSE_FILTER_STOP
-	)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	overlay.process_mode = (
-		Node.PROCESS_MODE_ALWAYS
-	)
+	overlay.process_mode = Node.PROCESS_MODE_ALWAYS
 
 	library_layer.add_child(overlay)
 
@@ -486,9 +446,7 @@ func create_library_interface():
 		0.92
 	)
 
-	dim.mouse_filter = (
-		Control.MOUSE_FILTER_IGNORE
-	)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	overlay.add_child(dim)
 
@@ -525,7 +483,10 @@ func create_library_interface():
 	panel_style.content_margin_bottom = 16.0
 
 	panel_style.shadow_color = Color(
-		0.0, 0.0, 0.0, 0.6
+		0.0,
+		0.0,
+		0.0,
+		0.6
 	)
 
 	panel_style.shadow_size = 12
@@ -558,6 +519,8 @@ func create_library_interface():
 
 	create_footer(content)
 
+	content.minimum_size_changed.connect(_resize_interface)
+
 	overlay.hide()
 
 
@@ -588,9 +551,7 @@ func create_header(parent: VBoxContainer):
 # CATEGORY BUTTONS
 # =====================================
 
-func create_category_buttons(
-	parent: VBoxContainer
-):
+func create_category_buttons(parent: VBoxContainer):
 
 	var row := HBoxContainer.new()
 
@@ -610,13 +571,11 @@ func create_category_buttons(
 		Control.SIZE_EXPAND_FILL
 	)
 
-	music_button.custom_minimum_size.y = 36.0
+	music_button.custom_minimum_size.y = 40.0
 
 	row.add_child(music_button)
 
-	music_button.pressed.connect(
-		_select_music
-	)
+	music_button.pressed.connect(_select_music)
 
 	effects_button = make_button(
 		"SOUND EFFECTS (15)",
@@ -627,22 +586,18 @@ func create_category_buttons(
 		Control.SIZE_EXPAND_FILL
 	)
 
-	effects_button.custom_minimum_size.y = 36.0
+	effects_button.custom_minimum_size.y = 40.0
 
 	row.add_child(effects_button)
 
-	effects_button.pressed.connect(
-		_select_effects
-	)
+	effects_button.pressed.connect(_select_effects)
 
 
 # =====================================
 # MAIN TWO-COLUMN LAYOUT
 # =====================================
 
-func create_library_body(
-	parent: VBoxContainer
-):
+func create_library_body(parent: VBoxContainer):
 
 	var body := HBoxContainer.new()
 
@@ -651,9 +606,7 @@ func create_library_body(
 		14
 	)
 
-	body.size_flags_vertical = (
-		Control.SIZE_EXPAND_FILL
-	)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	parent.add_child(body)
 
@@ -666,9 +619,7 @@ func create_library_body(
 # SCROLLABLE TRACK LIST
 # =====================================
 
-func create_track_list(
-	parent: HBoxContainer
-):
+func create_track_list(parent: HBoxContainer):
 
 	var left_panel := PanelContainer.new()
 
@@ -724,6 +675,8 @@ func create_track_list(
 		Control.SIZE_EXPAND_FILL
 	)
 
+	track_scroll.follow_focus = true
+
 	content.add_child(track_scroll)
 
 	track_list = VBoxContainer.new()
@@ -744,9 +697,7 @@ func create_track_list(
 # PLAYBACK PANEL
 # =====================================
 
-func create_playback_panel(
-	parent: HBoxContainer
-):
+func create_playback_panel(parent: HBoxContainer):
 
 	var right_panel := PanelContainer.new()
 
@@ -829,6 +780,10 @@ func create_playback_panel(
 		GOLD
 	)
 
+	status_label.autowrap_mode = (
+		TextServer.AUTOWRAP_WORD_SMART
+	)
+
 	content.add_child(status_label)
 
 	create_progress_bar(content)
@@ -842,9 +797,7 @@ func create_playback_panel(
 # AUDIO SPECTRUM VISUALIZER
 # =====================================
 
-func create_spectrum(
-	parent: VBoxContainer
-):
+func create_spectrum(parent: VBoxContainer):
 
 	var background := PanelContainer.new()
 
@@ -882,7 +835,9 @@ func create_spectrum(
 
 	background.add_child(spectrum_container)
 
-	for i in range(24):
+	var bar_count: int = 24
+
+	for i in range(bar_count):
 
 		var column := Control.new()
 
@@ -895,9 +850,7 @@ func create_spectrum(
 			Control.SIZE_EXPAND_FILL
 		)
 
-		column.mouse_filter = (
-			Control.MOUSE_FILTER_IGNORE
-		)
+		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 		spectrum_container.add_child(column)
 
@@ -905,9 +858,7 @@ func create_spectrum(
 
 		bar.color = Color("#45C9E8")
 
-		bar.mouse_filter = (
-			Control.MOUSE_FILTER_IGNORE
-		)
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 		column.add_child(bar)
 
@@ -922,49 +873,64 @@ func create_spectrum(
 
 		spectrum_values.append(0.0)
 
+		# Precompute the frequency range of each bar.
+		var frequency_start := 60.0 * pow(
+			8000.0 / 60.0,
+			float(i) / float(bar_count)
+		)
+
+		var frequency_end := 60.0 * pow(
+			8000.0 / 60.0,
+			float(i + 1) / float(bar_count)
+		)
+
+		spectrum_frequency_ranges.append(
+			Vector2(
+				frequency_start,
+				frequency_end
+			)
+		)
+
+
+# =====================================
+# UPDATE SPECTRUM
+# =====================================
 
 func update_spectrum(delta: float):
+
+	if not is_instance_valid(preview_player):
+
+		return
 
 	var active := (
 		preview_player.playing
 		and not paused
 		and bool(main.sound_enabled)
+		and preview_volume > 0.0
+		and float(sound_effects.master_volume) > 0.0
 	)
 
 	var bar_count := spectrum_bars.size()
 
 	if bar_count == 0:
+
 		return
 
 	for i in range(bar_count):
 
 		var intensity: float = 0.0
 
-		if active and spectrum_analyzer != null:
+		if active and is_instance_valid(spectrum_analyzer):
 
-			# Logarithmic frequency distribution.
-			var frequency_start := (
-				60.0 * pow(
-					8000.0 / 60.0,
-					float(i) / bar_count
-				)
+			var frequency_range: Vector2 = (
+				spectrum_frequency_ranges[i]
 			)
 
-			var frequency_end := (
-				60.0 * pow(
-					8000.0 / 60.0,
-					float(i + 1) / bar_count
-				)
-			)
-
-			var magnitude := (
-				spectrum_analyzer
+			var magnitude := spectrum_analyzer \
 				.get_magnitude_for_frequency_range(
-					frequency_start,
-					frequency_end
-				)
-				.length()
-			)
+					frequency_range.x,
+					frequency_range.y
+				).length()
 
 			var db := linear_to_db(
 				maxf(magnitude, 0.00001)
@@ -986,41 +952,50 @@ func update_spectrum(delta: float):
 			3.0 + spectrum_values[i] * 45.0
 		)
 
-		spectrum_bars[i].offset_top = (
-			-bar_height
-		)
+		spectrum_bars[i].offset_top = -bar_height
 
-		spectrum_bars[i].color = Color(
-			"#318CB7"
-		).lerp(
+		spectrum_bars[i].color = Color("#318CB7").lerp(
 			Color("#9EEAFF"),
 			spectrum_values[i]
 		)
 
 
 # =====================================
+# RESET SPECTRUM
+# =====================================
+
+func reset_spectrum():
+
+	for i in range(spectrum_bars.size()):
+
+		spectrum_values[i] = 0.0
+
+		if is_instance_valid(spectrum_bars[i]):
+
+			spectrum_bars[i].offset_top = -3.0
+
+			spectrum_bars[i].color = Color("#318CB7")
+
+	spectrum_update_timer = 0.0
+
+
+# =====================================
 # PLAYBACK PROGRESS
 # =====================================
 
-func create_progress_bar(
-	parent: VBoxContainer
-):
+func create_progress_bar(parent: VBoxContainer):
 
 	progress_bar = ProgressBar.new()
 
 	progress_bar.min_value = 0.0
-
 	progress_bar.max_value = 1.0
-
 	progress_bar.step = 0.001
 
 	progress_bar.show_percentage = false
 
-	progress_bar.custom_minimum_size.y = 5.0
+	progress_bar.custom_minimum_size.y = 6.0
 
-	progress_bar.mouse_filter = (
-		Control.MOUSE_FILTER_IGNORE
-	)
+	progress_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var background := make_style(
 		Color("#26394E"),
@@ -1059,9 +1034,15 @@ func create_progress_bar(
 
 func update_playback_progress():
 
+	if not is_instance_valid(preview_player):
+
+		return
+
 	if track_duration <= 0.0:
 
 		progress_bar.value = 0.0
+
+		time_label.text = "00:00 / 00:00"
 
 		return
 
@@ -1069,9 +1050,11 @@ func update_playback_progress():
 
 	if preview_player.playing or paused:
 
-		position = (
-			preview_player.get_playback_position()
-		)
+		position = preview_player.get_playback_position()
+
+	elif status_label.text == "FINISHED":
+
+		position = track_duration
 
 	position = clampf(
 		position,
@@ -1079,9 +1062,7 @@ func update_playback_progress():
 		track_duration
 	)
 
-	progress_bar.value = (
-		position / track_duration
-	)
+	progress_bar.value = position / track_duration
 
 	time_label.text = (
 		format_time(position)
@@ -1094,9 +1075,7 @@ func update_playback_progress():
 # PLAYBACK CONTROLS
 # =====================================
 
-func create_playback_buttons(
-	parent: VBoxContainer
-):
+func create_playback_buttons(parent: VBoxContainer):
 
 	var row := HBoxContainer.new()
 
@@ -1116,13 +1095,11 @@ func create_playback_buttons(
 		Control.SIZE_EXPAND_FILL
 	)
 
-	play_button.custom_minimum_size.y = 34.0
+	play_button.custom_minimum_size.y = 40.0
 
 	row.add_child(play_button)
 
-	play_button.pressed.connect(
-		toggle_playback
-	)
+	play_button.pressed.connect(toggle_playback)
 
 	stop_button = make_button(
 		"STOP",
@@ -1133,11 +1110,11 @@ func create_playback_buttons(
 		Control.SIZE_EXPAND_FILL
 	)
 
+	stop_button.custom_minimum_size.y = 40.0
+
 	row.add_child(stop_button)
 
-	stop_button.pressed.connect(
-		stop_preview
-	)
+	stop_button.pressed.connect(stop_preview)
 
 	loop_button = make_button(
 		"LOOP: ON",
@@ -1148,20 +1125,18 @@ func create_playback_buttons(
 		Control.SIZE_EXPAND_FILL
 	)
 
-	parent.add_child(loop_button)
+	loop_button.custom_minimum_size.y = 40.0
 
-	loop_button.pressed.connect(
-		toggle_loop
-	)
+	row.add_child(loop_button)
+
+	loop_button.pressed.connect(toggle_loop)
 
 
 # =====================================
 # VOLUME CONTROL
 # =====================================
 
-func create_volume_control(
-	parent: VBoxContainer
-):
+func create_volume_control(parent: VBoxContainer):
 
 	var row := HBoxContainer.new()
 
@@ -1194,14 +1169,13 @@ func create_volume_control(
 	volume_slider = HSlider.new()
 
 	volume_slider.min_value = 0.0
-
 	volume_slider.max_value = 1.0
-
 	volume_slider.step = 0.05
 
 	volume_slider.value = preview_volume
 
-	volume_slider.custom_minimum_size.y = 18.0
+	# Larger touch area for mobile.
+	volume_slider.custom_minimum_size.y = 28.0
 
 	parent.add_child(volume_slider)
 
@@ -1212,10 +1186,14 @@ func create_volume_control(
 
 func _on_volume_changed(value: float):
 
-	preview_volume = value
+	preview_volume = clampf(
+		value,
+		0.0,
+		1.0
+	)
 
 	volume_label.text = (
-		str(int(round(value * 100.0)))
+		str(int(round(preview_volume * 100.0)))
 		+ "%"
 	)
 
@@ -1224,15 +1202,18 @@ func _on_volume_changed(value: float):
 
 func update_preview_volume():
 
-	if preview_player == null:
+	if not is_instance_valid(preview_player):
+
 		return
 
 	var master: float = float(
 		sound_effects.master_volume
 	)
 
-	var final_volume := (
-		preview_volume * master
+	var final_volume := clampf(
+		preview_volume * master,
+		0.0,
+		1.0
 	)
 
 	if not bool(main.sound_enabled):
@@ -1248,9 +1229,7 @@ func update_preview_volume():
 # FOOTER
 # =====================================
 
-func create_footer(
-	parent: VBoxContainer
-):
+func create_footer(parent: VBoxContainer):
 
 	var row := HBoxContainer.new()
 
@@ -1284,14 +1263,12 @@ func create_footer(
 
 	back_button.custom_minimum_size = Vector2(
 		100.0,
-		34.0
+		40.0
 	)
 
 	row.add_child(back_button)
 
-	back_button.pressed.connect(
-		close_library
-	)
+	back_button.pressed.connect(close_library)
 
 
 # =====================================
@@ -1301,6 +1278,7 @@ func create_footer(
 func _select_music():
 
 	if selected_category == "music":
+
 		return
 
 	stop_preview()
@@ -1315,6 +1293,7 @@ func _select_music():
 func _select_effects():
 
 	if selected_category == "effects":
+
 		return
 
 	stop_preview()
@@ -1329,18 +1308,14 @@ func _select_effects():
 func clear_selection():
 
 	selected_track = ""
-
 	selected_name = ""
-
 	selected_description = ""
 
 	track_duration = 0.0
 
 	preview_player.stream = null
 
-	now_playing_label.text = (
-		"SELECT A TRACK"
-	)
+	now_playing_label.text = "SELECT A TRACK"
 
 	description_label.text = (
 		"Choose an item from the collection"
@@ -1351,6 +1326,8 @@ func clear_selection():
 	time_label.text = "00:00 / 00:00"
 
 	progress_bar.value = 0.0
+
+	reset_spectrum()
 
 	update_controls()
 
@@ -1401,6 +1378,8 @@ func refresh_track_list():
 		selected_category != "music"
 	)
 
+	track_scroll.scroll_vertical = 0
+
 	update_track_highlight()
 
 
@@ -1415,11 +1394,9 @@ func add_track_item(
 		false
 	)
 
-	button.alignment = (
-		HORIZONTAL_ALIGNMENT_LEFT
-	)
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 
-	button.custom_minimum_size.y = 42.0
+	button.custom_minimum_size.y = 44.0
 
 	button.size_flags_horizontal = (
 		Control.SIZE_EXPAND_FILL
@@ -1455,6 +1432,8 @@ func _select_track(
 	track_description: String
 ):
 
+	activate_audio()
+
 	stop_preview()
 
 	selected_track = track_id
@@ -1465,14 +1444,16 @@ func _select_track(
 
 	now_playing_label.text = selected_name
 
-	description_label.text = (
-		selected_description
-	)
+	description_label.text = selected_description
 
 	update_track_highlight()
 
 	play_selected_track()
 
+
+# =====================================
+# RETRIEVE CACHED AUDIO STREAM
+# =====================================
 
 func get_selected_stream() -> AudioStreamWAV:
 
@@ -1482,23 +1463,25 @@ func get_selected_stream() -> AudioStreamWAV:
 
 		if selected_track == "menu":
 
-			source_stream = (
-				audio_manager.menu_music.stream
-				as AudioStreamWAV
-			)
+			if is_instance_valid(audio_manager.menu_music):
+
+				source_stream = (
+					audio_manager.menu_music.stream
+					as AudioStreamWAV
+				)
 
 		elif selected_track == "gameplay":
 
-			source_stream = (
-				audio_manager.gameplay_music.stream
-				as AudioStreamWAV
-			)
+			if is_instance_valid(audio_manager.gameplay_music):
+
+				source_stream = (
+					audio_manager.gameplay_music.stream
+					as AudioStreamWAV
+				)
 
 	else:
 
-		if sound_effects.sounds.has(
-			selected_track
-		):
+		if sound_effects.sounds.has(selected_track):
 
 			source_stream = (
 				sound_effects.sounds[selected_track]
@@ -1509,32 +1492,43 @@ func get_selected_stream() -> AudioStreamWAV:
 
 		return null
 
-	# Duplicate the resource so changing
-	# loop mode does not modify the original.
+	# Duplicate the resource so changing loop mode
+	# does not modify the original cached audio.
 	var stream := (
 		source_stream.duplicate()
 		as AudioStreamWAV
 	)
 
+	if stream == null:
+
+		return null
+
 	if selected_category == "music" and loop_music:
 
-		stream.loop_mode = (
-			AudioStreamWAV.LOOP_FORWARD
-		)
+		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 
 	else:
 
-		stream.loop_mode = (
-			AudioStreamWAV.LOOP_DISABLED
-		)
+		stream.loop_mode = AudioStreamWAV.LOOP_DISABLED
 
 	return stream
 
 
+# =====================================
+# PLAY SELECTED AUDIO
+# =====================================
+
 func play_selected_track():
 
-	if selected_track.is_empty():
+	if not library_open:
+
 		return
+
+	if selected_track.is_empty():
+
+		return
+
+	activate_audio()
 
 	if not bool(main.sound_enabled):
 
@@ -1564,6 +1558,8 @@ func play_selected_track():
 
 	paused = false
 
+	reset_spectrum()
+
 	silence_background_music()
 
 	update_preview_volume()
@@ -1574,6 +1570,8 @@ func play_selected_track():
 
 	update_controls()
 
+	update_playback_progress()
+
 
 # =====================================
 # PLAY / PAUSE / RESUME
@@ -1581,8 +1579,15 @@ func play_selected_track():
 
 func toggle_playback():
 
-	if selected_track.is_empty():
+	if not library_open:
+
 		return
+
+	if selected_track.is_empty():
+
+		return
+
+	activate_audio()
 
 	if not bool(main.sound_enabled):
 
@@ -1621,7 +1626,8 @@ func toggle_playback():
 
 func stop_preview():
 
-	if preview_player == null:
+	if not is_instance_valid(preview_player):
+
 		return
 
 	preview_player.stop()
@@ -1630,24 +1636,47 @@ func stop_preview():
 
 	paused = false
 
-	if status_label != null:
+	if is_instance_valid(status_label):
 
 		status_label.text = "STOPPED"
 
-	if progress_bar != null:
+	if is_instance_valid(progress_bar):
 
 		progress_bar.value = 0.0
 
+	if is_instance_valid(time_label):
+
+		time_label.text = (
+			"00:00 / "
+			+ format_time(track_duration)
+		)
+
+	reset_spectrum()
+
 	update_controls()
 
+
+# =====================================
+# PLAYBACK FINISHED
+# =====================================
 
 func _on_preview_finished():
 
 	paused = false
 
-	status_label.text = "FINISHED"
+	if is_instance_valid(status_label):
+
+		status_label.text = "FINISHED"
+
+	if is_instance_valid(progress_bar):
+
+		progress_bar.value = 1.0
+
+	reset_spectrum()
 
 	update_controls()
+
+	update_playback_progress()
 
 
 # =====================================
@@ -1657,7 +1686,10 @@ func _on_preview_finished():
 func toggle_loop():
 
 	if selected_category != "music":
+
 		return
+
+	activate_audio()
 
 	loop_music = not loop_music
 
@@ -1680,43 +1712,52 @@ func toggle_loop():
 
 		preview_player.stop()
 
+		preview_player.stream_paused = false
+
 		if loop_music:
 
-			stream.loop_mode = (
-				AudioStreamWAV.LOOP_FORWARD
-			)
+			stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 
 		else:
 
-			stream.loop_mode = (
-				AudioStreamWAV.LOOP_DISABLED
-			)
+			stream.loop_mode = AudioStreamWAV.LOOP_DISABLED
 
 		if was_playing:
 
-			preview_player.stream_paused = false
-
-			preview_player.play(playback_position)
+			preview_player.play(
+				clampf(
+					playback_position,
+					0.0,
+					maxf(track_duration - 0.01, 0.0)
+				)
+			)
 
 			preview_player.stream_paused = was_paused
 
 			paused = was_paused
 
+		else:
+
+			paused = false
+
 	update_controls()
 
 
 # =====================================
-# UPDATE BUTTONS AND STATUS
+# UPDATE PLAYBACK BUTTONS
 # =====================================
 
 func update_controls():
 
-	if play_button == null:
+	if not is_instance_valid(play_button):
+
 		return
 
-	play_button.disabled = (
-		selected_track.is_empty()
-	)
+	if not is_instance_valid(preview_player):
+
+		return
+
+	play_button.disabled = selected_track.is_empty()
 
 	stop_button.disabled = (
 		selected_track.is_empty()
@@ -1738,6 +1779,10 @@ func update_controls():
 
 		play_button.text = "PLAY"
 
+	loop_button.disabled = (
+		selected_category != "music"
+	)
+
 	if loop_music:
 
 		loop_button.text = "LOOP: ON"
@@ -1746,6 +1791,10 @@ func update_controls():
 
 		loop_button.text = "LOOP: OFF"
 
+
+# =====================================
+# SELECTED TRACK HIGHLIGHT
+# =====================================
 
 func update_track_highlight():
 
@@ -1768,6 +1817,7 @@ func update_track_highlight():
 func silence_background_music():
 
 	if not is_instance_valid(audio_manager):
+
 		return
 
 	audio_manager.music_enabled = false
@@ -1788,14 +1838,16 @@ func silence_background_music():
 func restore_background_music():
 
 	if not is_instance_valid(audio_manager):
+
 		return
 
-	audio_manager.music_enabled = (
-		previous_music_enabled
-	)
+	audio_manager.music_enabled = previous_music_enabled
 
-	# Existing AudioManager automatically
-	# restores and fades in the appropriate track.
+	# AudioManager restores the appropriate
+	# soundtrack using its existing fade system.
+	if previous_music_enabled:
+
+		activate_audio()
 
 
 # =====================================
@@ -1805,9 +1857,11 @@ func restore_background_music():
 func open_library():
 
 	if not initialized:
+
 		return
 
 	if library_open:
+
 		return
 
 	if int(main.state) not in [
@@ -1817,8 +1871,29 @@ func open_library():
 
 		return
 
-	if bool(audio_manager.settings_open):
+	if not bool(audio_manager.initialized):
+
 		return
+
+	if bool(audio_manager.settings_open):
+
+		return
+
+	# Protect the Milestone 6 authentication,
+	# countdown and account interfaces.
+	if is_instance_valid(main.milestone6):
+
+		if main.milestone6.countdown:
+
+			return
+
+		if is_instance_valid(main.milestone6.modal):
+
+			if main.milestone6.modal.visible:
+
+				return
+
+	activate_audio()
 
 	library_open = true
 
@@ -1830,6 +1905,8 @@ func open_library():
 	silence_background_music()
 
 	sound_effects.stop_all_effects()
+
+	reset_spectrum()
 
 	overlay.show()
 
@@ -1843,6 +1920,14 @@ func open_library():
 			"SOUND IS OFF - ENABLE SOUND FIRST"
 		)
 
+	elif selected_track.is_empty():
+
+		status_label.text = "READY"
+
+	else:
+
+		status_label.text = "STOPPED"
+
 	print("Sound Library opened")
 
 
@@ -1853,6 +1938,7 @@ func open_library():
 func close_library():
 
 	if not library_open:
+
 		return
 
 	stop_preview()
@@ -1863,6 +1949,9 @@ func close_library():
 
 	restore_background_music()
 
+	# Milestone6Controller detects that the
+	# library is closed and restores Settings.
+
 	print("Sound Library closed")
 
 
@@ -1872,17 +1961,17 @@ func close_library():
 
 func _resize_interface():
 
-	if library_panel == null:
+	if not is_instance_valid(library_panel):
+
 		return
 
-	call_deferred(
-		"_apply_panel_scale"
-	)
+	call_deferred("_apply_panel_scale")
 
 
 func _apply_panel_scale():
 
 	if not is_instance_valid(library_panel):
+
 		return
 
 	var screen_size := (
@@ -1906,7 +1995,6 @@ func _apply_panel_scale():
 				library_panel.size.x,
 				1.0
 			),
-
 			available_height / maxf(
 				library_panel.size.y,
 				1.0
@@ -1930,15 +2018,16 @@ func _apply_panel_scale():
 
 func format_time(seconds: float) -> String:
 
-	var total_seconds := int(seconds)
+	var total_seconds := maxi(
+		int(seconds),
+		0
+	)
 
 	var minutes := floori(
 		float(total_seconds) / 60.0
 	)
 
-	var remaining_seconds := (
-		total_seconds % 60
-	)
+	var remaining_seconds := total_seconds % 60
 
 	return "%02d:%02d" % [
 		minutes,
@@ -1964,9 +2053,7 @@ func make_label(
 		HORIZONTAL_ALIGNMENT_CENTER
 	)
 
-	new_label.mouse_filter = (
-		Control.MOUSE_FILTER_IGNORE
-	)
+	new_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	new_label.add_theme_font_size_override(
 		"font_size",
@@ -1994,13 +2081,9 @@ func make_button(
 
 	button.text = button_text
 
-	button.process_mode = (
-		Node.PROCESS_MODE_ALWAYS
-	)
+	button.process_mode = Node.PROCESS_MODE_ALWAYS
 
-	button.mouse_filter = (
-		Control.MOUSE_FILTER_STOP
-	)
+	button.mouse_filter = Control.MOUSE_FILTER_STOP
 
 	button.focus_mode = Control.FOCUS_NONE
 
@@ -2077,6 +2160,16 @@ func style_button(
 		)
 	)
 
+	button.add_theme_stylebox_override(
+		"disabled",
+		make_style(
+			Color("#111B2B"),
+			Color("#29394C"),
+			1,
+			6
+		)
+	)
+
 
 # =====================================
 # STYLE BOX
@@ -2095,20 +2188,14 @@ func make_style(
 
 	style.border_color = border_color
 
-	style.set_border_width_all(
-		border_width
-	)
+	style.set_border_width_all(border_width)
 
-	style.set_corner_radius_all(
-		corner_radius
-	)
+	style.set_corner_radius_all(corner_radius)
 
 	style.content_margin_left = 10.0
-
 	style.content_margin_right = 10.0
 
 	style.content_margin_top = 4.0
-
 	style.content_margin_bottom = 4.0
 
 	return style
@@ -2124,12 +2211,34 @@ func _exit_tree():
 
 		preview_player.stop()
 
+		preview_player.stream = null
+
+		# Detach the preview player before
+		# removing its dedicated audio bus.
+		preview_player.bus = "Master"
+
+	spectrum_analyzer = null
+
 	if owns_preview_bus:
 
-		var bus_index := (
-			AudioServer.get_bus_index(PREVIEW_BUS)
+		var bus_index := AudioServer.get_bus_index(
+			PREVIEW_BUS
 		)
 
 		if bus_index > 0:
 
 			AudioServer.remove_bus(bus_index)
+
+		owns_preview_bus = false
+
+	spectrum_bars.clear()
+
+	spectrum_values.clear()
+
+	spectrum_frequency_ranges.clear()
+
+	track_buttons.clear()
+
+	initialized = false
+
+	library_open = false

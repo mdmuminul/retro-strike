@@ -1,3 +1,4 @@
+
 extends Node
 
 # =====================================
@@ -25,8 +26,7 @@ const MUTED = Color("#8CA7C4")
 # Cache generated music between game restarts.
 static var music_cache: Dictionary = {}
 
-# Remember whether the user has interacted
-# with the game during this application session.
+# Remember user interaction during the application session.
 static var audio_unlocked: bool = false
 
 
@@ -110,15 +110,23 @@ func _initialize():
 
 	if sfx == null:
 
-		push_error("AudioManager: SoundEffects node missing")
+		push_error(
+			"AudioManager: SoundEffects node missing"
+		)
 
 		return
 
-	previous_ammo = int(player.current_ammo)
+	previous_ammo = int(
+		player.current_ammo
+	)
 
-	previous_reloading = bool(player.is_reloading)
+	previous_reloading = bool(
+		player.is_reloading
+	)
 
-	previous_level = int(main.get_difficulty())
+	previous_level = int(
+		main.get_difficulty()
+	)
 
 	previous_sound_enabled = bool(
 		main.sound_enabled
@@ -128,27 +136,40 @@ func _initialize():
 		main.best_score
 	)
 
+	# Initialize the audio system.
 	create_music_players()
 
 	create_settings_interface()
 
 	add_settings_menu_button()
 
-	# Automatically detect existing and future buttons.
+	# Automatically detect existing buttons.
 	connect_existing_buttons(ui)
 
 	connect_existing_buttons(settings_layer)
 
+	# Detect future dynamically generated buttons,
+	# including Milestone 6 authentication buttons.
 	get_tree().node_added.connect(
 		_on_node_added
 	)
 
 	initialized = true
 
+	# Desktop audio does not normally require
+	# browser-style user interaction.
+	if not OS.has_feature("web"):
+
+		audio_unlocked = true
+
+	# Restore audio after restarting the scene.
 	if audio_unlocked:
+
 		start_music()
 
-	print("Retro Strike AudioManager initialized")
+	print(
+		"Retro Strike Milestone 6 AudioManager initialized"
+	)
 
 
 # =====================================
@@ -158,6 +179,7 @@ func _initialize():
 func _process(delta: float):
 
 	if not initialized:
+
 		return
 
 	var current_state := int(main.state)
@@ -166,12 +188,16 @@ func _process(delta: float):
 
 	check_sound_toggle()
 
-	if current_state == STATE_PLAYING:
+	if (
+		current_state == STATE_PLAYING
+		and not get_tree().paused
+	):
 
 		check_ammunition()
 
 		check_difficulty()
 
+	# Delayed high-score sound.
 	if achievement_delay >= 0.0:
 
 		if current_state != STATE_GAME_OVER:
@@ -188,16 +214,38 @@ func _process(delta: float):
 
 				play_sound("high_score")
 
-	update_music(delta, current_state)
+	update_music(
+		delta,
+		current_state
+	)
 
-	# Settings are only intended for the
-	# main menu and pause menu.
+	# Settings are only available from
+	# the main menu or pause menu.
 	if settings_open:
 
-		if current_state != STATE_MENU \
-		and current_state != STATE_PAUSED:
+		if current_state not in [
+			STATE_MENU,
+			STATE_PAUSED
+		]:
 
 			close_settings()
+
+
+# =====================================
+# MILESTONE 6 INPUT PROTECTION
+# =====================================
+
+func interface_is_blocked() -> bool:
+
+	if not is_instance_valid(main):
+
+		return false
+
+	if is_instance_valid(main.milestone6):
+
+		return main.milestone6.blocks_game_input()
+
+	return false
 
 
 # =====================================
@@ -207,36 +255,51 @@ func _process(delta: float):
 func _input(event):
 
 	if not initialized:
+
 		return
 
-	# Browsers normally require user interaction
-	# before allowing audio playback.
+	# Detect user gestures for browser audio.
 	var interaction: bool = false
 
 	if event is InputEventMouseButton:
 
-		interaction = event.pressed
+		interaction = true
 
 	elif event is InputEventKey:
 
-		interaction = event.pressed and not event.echo
+		interaction = (
+			event.pressed
+			and not event.echo
+		)
 
 	elif event is InputEventScreenTouch:
 
-		interaction = event.pressed
+		# Touch release can also provide
+		# browser user activation.
+		interaction = true
 
-	if interaction and not audio_unlocked:
+	# Activate or recover audio.
+	if interaction:
 
-		audio_unlocked = true
+		unlock_audio()
 
-		start_music()
-
+	# Keyboard shortcuts.
 	if event is InputEventKey:
 
 		if not event.pressed or event.echo:
+
 			return
 
 		if event.keycode == KEY_F10:
+
+			# Prevent Audio Manager from appearing
+			# over authentication or other modals.
+			if (
+				interface_is_blocked()
+				and not settings_open
+			):
+
+				return
 
 			if settings_open:
 
@@ -261,12 +324,48 @@ func _input(event):
 
 
 # =====================================
+# AUDIO UNLOCK AND RECOVERY
+# =====================================
+
+func unlock_audio():
+
+	if not initialized:
+
+		return
+
+	audio_unlocked = true
+
+	if not music_enabled:
+
+		return
+
+	start_music()
+
+	# Recover playback if a browser interrupted
+	# either background music stream.
+	if music_started:
+
+		if is_instance_valid(menu_music):
+
+			if not menu_music.playing:
+
+				menu_music.play()
+
+		if is_instance_valid(gameplay_music):
+
+			if not gameplay_music.playing:
+
+				gameplay_music.play()
+
+
+# =====================================
 # GAME STATE SOUND EFFECTS
 # =====================================
 
 func check_state_change(current_state: int):
 
 	if current_state == previous_state:
+
 		return
 
 	var old_state := previous_state
@@ -314,7 +413,13 @@ func check_state_change(current_state: int):
 					main.best_score
 				)
 
-				play_sound("game_start")
+				# Milestone 6 countdown already
+				# plays the game_start effect.
+				if not is_instance_valid(
+					main.milestone6
+				):
+
+					play_sound("game_start")
 
 			elif old_state == STATE_PAUSED:
 
@@ -330,8 +435,8 @@ func check_state_change(current_state: int):
 
 			play_sound("game_over")
 
-			# Play achievement sound after the
-			# Game Over melody finishes.
+			# Delay the high-score notification
+			# until after the Game Over melody.
 			if int(main.score) > starting_best_score:
 
 				achievement_delay = 1.50
@@ -351,7 +456,7 @@ func check_ammunition():
 		player.is_reloading
 	)
 
-	# Warn once when ammunition reaches 5.
+	# Play the warning once when reaching 5 bullets.
 	if previous_ammo > 5 and current_ammo <= 5:
 
 		if current_ammo > 0:
@@ -401,21 +506,34 @@ func check_sound_toggle():
 	)
 
 	if enabled == previous_sound_enabled:
+
 		return
 
 	previous_sound_enabled = enabled
 
 	if not enabled:
 
-		sfx.stop_all_effects()
+		if is_instance_valid(sfx):
 
-		menu_music.volume_db = -80.0
-		gameplay_music.volume_db = -80.0
+			sfx.stop_all_effects()
+
+		if is_instance_valid(menu_music):
+
+			menu_music.volume_db = -80.0
+
+		if is_instance_valid(gameplay_music):
+
+			gameplay_music.volume_db = -80.0
 
 		menu_gain = 0.0
+
 		gameplay_gain = 0.0
 
 	else:
+
+		if audio_unlocked:
+
+			unlock_audio()
 
 		play_sound("click")
 
@@ -423,12 +541,15 @@ func check_sound_toggle():
 func play_sound(effect_name: String):
 
 	if not initialized:
+
 		return
 
 	if not audio_unlocked:
+
 		return
 
 	if not bool(main.sound_enabled):
+
 		return
 
 	if is_instance_valid(sfx):
@@ -454,6 +575,7 @@ func connect_existing_buttons(node: Node):
 func _on_node_added(node: Node):
 
 	if not initialized:
+
 		return
 
 	if node is Button:
@@ -469,12 +591,15 @@ func _on_node_added(node: Node):
 func connect_button(button: Button):
 
 	if not is_instance_valid(button):
+
 		return
 
 	if button.is_queued_for_deletion():
+
 		return
 
 	if button.has_meta("retro_audio_connected"):
+
 		return
 
 	button.set_meta(
@@ -494,15 +619,18 @@ func connect_button(button: Button):
 func _on_button_hover(button: Button):
 
 	if not button_sounds_enabled:
+
 		return
 
 	if button.disabled:
+
 		return
 
 	var current_time := Time.get_ticks_msec()
 
 	# Prevent excessive hover sounds.
 	if current_time - last_hover_time < 90:
+
 		return
 
 	last_hover_time = current_time
@@ -513,10 +641,14 @@ func _on_button_hover(button: Button):
 func _on_button_click(button: Button):
 
 	if not button_sounds_enabled:
+
 		return
 
 	if button.disabled:
+
 		return
+
+	unlock_audio()
 
 	play_sound("click")
 
@@ -527,6 +659,10 @@ func _on_button_click(button: Button):
 
 func create_music_players():
 
+	# =================================
+	# MAIN MENU MUSIC
+	# =================================
+
 	menu_music = AudioStreamPlayer.new()
 
 	menu_music.name = "MenuMusic"
@@ -535,9 +671,22 @@ func create_music_players():
 		Node.PROCESS_MODE_ALWAYS
 	)
 
+	# Explicit Web stream playback for
+	# procedurally generated WAV audio.
+	if OS.has_feature("web"):
+
+		menu_music.playback_type = (
+			AudioServer.PLAYBACK_TYPE_STREAM
+		)
+
 	menu_music.volume_db = -80.0
 
 	add_child(menu_music)
+
+
+	# =================================
+	# GAMEPLAY MUSIC
+	# =================================
 
 	gameplay_music = AudioStreamPlayer.new()
 
@@ -547,12 +696,23 @@ func create_music_players():
 		Node.PROCESS_MODE_ALWAYS
 	)
 
+	if OS.has_feature("web"):
+
+		gameplay_music.playback_type = (
+			AudioServer.PLAYBACK_TYPE_STREAM
+		)
+
 	gameplay_music.volume_db = -80.0
 
 	add_child(gameplay_music)
 
-	# Generate original looping music.
-	# Reuse it when the scene restarts.
+
+	# =================================
+	# PROCEDURAL MUSIC CACHE
+	# =================================
+
+	# Generate the soundtracks only once
+	# during the application session.
 	if not music_cache.has("menu"):
 
 		music_cache["menu"] = generate_music(
@@ -569,13 +729,33 @@ func create_music_players():
 
 	gameplay_music.stream = music_cache["gameplay"]
 
+	print("Retro Strike music players initialized")
+
+
+# =====================================
+# START BACKGROUND MUSIC
+# =====================================
 
 func start_music():
 
 	if music_started:
+
 		return
 
 	if not music_enabled:
+
+		return
+
+	if not audio_unlocked:
+
+		return
+
+	if not is_instance_valid(menu_music):
+
+		return
+
+	if not is_instance_valid(gameplay_music):
+
 		return
 
 	music_started = true
@@ -595,11 +775,20 @@ func update_music(
 ):
 
 	if not audio_unlocked:
+
 		return
 
 	if not music_started and music_enabled:
 
 		start_music()
+
+	if not is_instance_valid(menu_music):
+
+		return
+
+	if not is_instance_valid(gameplay_music):
+
+		return
 
 	var menu_target: float = 0.0
 
@@ -636,12 +825,13 @@ func update_music(
 
 			STATE_GAME_OVER:
 
-				# Leave room for the Game Over
-				# and high-score sound effects.
+				# Leave room for Game Over
+				# and high-score effects.
 				menu_target = (
 					base_volume * 0.18
 				)
 
+	# Smooth crossfade between soundtracks.
 	menu_gain = move_toward(
 		menu_gain,
 		menu_target,
@@ -674,6 +864,7 @@ func generate_music(
 	var bpm: float = 88.0
 
 	if is_gameplay:
+
 		bpm = 132.0
 
 	var beat_duration := 60.0 / bpm
@@ -701,7 +892,10 @@ func generate_music(
 	]
 
 	var bass_notes := [
-		33, 29, 36, 31
+		33,
+		29,
+		36,
+		31
 	]
 
 	# Precompute frequencies.
@@ -799,6 +993,7 @@ func generate_music(
 
 		pad *= pad_attack * pad_release
 
+
 		# -----------------------------
 		# RETRO SYNTH BASS
 		# -----------------------------
@@ -827,6 +1022,7 @@ func generate_music(
 		)
 
 		bass *= bass_envelope
+
 
 		# -----------------------------
 		# ARPEGGIATOR
@@ -871,6 +1067,7 @@ func generate_music(
 			)
 		)
 
+
 		# -----------------------------
 		# ELECTRONIC PERCUSSION
 		# -----------------------------
@@ -882,7 +1079,8 @@ func generate_music(
 		var hi_hat: float = 0.0
 
 		var noise := music_rng.randf_range(
-			-1.0, 1.0
+			-1.0,
+			1.0
 		)
 
 		noise_filtered = lerpf(
@@ -925,6 +1123,7 @@ func generate_music(
 				* exp(-hat_time * 45.0)
 			)
 
+
 		# -----------------------------
 		# FINAL MUSIC MIX
 		# -----------------------------
@@ -966,14 +1165,22 @@ func generate_music(
 		sample = tanh(sample)
 
 		var pcm := int(
-			clampf(sample, -1.0, 1.0)
-			* 32767.0
+			clampf(
+				sample,
+				-1.0,
+				1.0
+			) * 32767.0
 		)
 
 		data.encode_s16(
 			i * 2,
 			pcm
 		)
+
+
+	# =================================
+	# CREATE WAV AUDIO STREAM
+	# =================================
 
 	var stream := AudioStreamWAV.new()
 
@@ -1017,11 +1224,13 @@ func add_settings_menu_button():
 	)
 
 	if sound_button == null:
+
 		return
 
 	var parent = sound_button.get_parent()
 
 	if parent == null:
+
 		return
 
 	settings_button = make_button(
@@ -1047,6 +1256,10 @@ func add_settings_menu_button():
 	settings_button.pressed.connect(
 		open_settings
 	)
+
+	# Milestone6Controller will hide this
+	# button from the original main menu.
+	# The Settings submenu calls open_settings().
 
 
 # =====================================
@@ -1087,11 +1300,18 @@ func create_settings_interface():
 		Control.PRESET_FULL_RECT
 	)
 
-	# Dark background.
+
+	# =================================
+	# DARK BACKGROUND
+	# =================================
+
 	var dim := ColorRect.new()
 
 	dim.color = Color(
-		0.0, 0.0, 0.025, 0.88
+		0.0,
+		0.0,
+		0.025,
+		0.88
 	)
 
 	dim.mouse_filter = (
@@ -1104,6 +1324,11 @@ func create_settings_interface():
 		Control.PRESET_FULL_RECT
 	)
 
+
+	# =================================
+	# CENTER CONTAINER
+	# =================================
+
 	var center := CenterContainer.new()
 
 	settings_overlay.add_child(center)
@@ -1112,11 +1337,54 @@ func create_settings_interface():
 		Control.PRESET_FULL_RECT
 	)
 
-	# Settings panel.
+
+	# =================================
+	# RESPONSIVE SCROLL CONTAINER
+	# =================================
+
+	var scroll := ScrollContainer.new()
+
+	scroll.horizontal_scroll_mode = (
+		ScrollContainer.SCROLL_MODE_DISABLED
+	)
+
+	center.add_child(scroll)
+
+	var viewport_size := (
+		get_viewport().get_visible_rect().size
+	)
+
+	scroll.custom_minimum_size = Vector2(
+		minf(480.0, viewport_size.x * 0.92),
+		minf(540.0, viewport_size.y * 0.94)
+	)
+
+	get_viewport().size_changed.connect(
+		func():
+
+			if not is_instance_valid(scroll):
+
+				return
+
+			var area := (
+				get_viewport().get_visible_rect().size
+			)
+
+			scroll.custom_minimum_size = Vector2(
+				minf(480.0, area.x * 0.92),
+				minf(540.0, area.y * 0.94)
+			)
+	)
+
+
+	# =================================
+	# SETTINGS PANEL
+	# =================================
+
 	var panel := PanelContainer.new()
 
-	panel.custom_minimum_size = Vector2(
-		450.0, 0.0
+	panel.size_flags_horizontal = (
+		Control.SIZE_EXPAND_FILL
 	)
 
 	var style := make_style(
@@ -1127,8 +1395,11 @@ func create_settings_interface():
 	)
 
 	style.content_margin_left = 24.0
+
 	style.content_margin_right = 24.0
+
 	style.content_margin_top = 20.0
+
 	style.content_margin_bottom = 20.0
 
 	panel.add_theme_stylebox_override(
@@ -1136,7 +1407,7 @@ func create_settings_interface():
 		style
 	)
 
-	center.add_child(panel)
+	scroll.add_child(panel)
 
 	var content := VBoxContainer.new()
 
@@ -1147,8 +1418,13 @@ func create_settings_interface():
 
 	panel.add_child(content)
 
+
+	# =================================
+	# HEADER
+	# =================================
+
 	var heading := make_label(
-		"AUDIO SETTINGS",
+		"AUDIO MANAGER",
 		28,
 		CYAN
 	)
@@ -1165,7 +1441,11 @@ func create_settings_interface():
 
 	content.add_child(HSeparator.new())
 
-	# Volume sliders.
+
+	# =================================
+	# VOLUME CONTROLS
+	# =================================
+
 	create_volume_row(
 		content,
 		"Master Volume",
@@ -1192,14 +1472,18 @@ func create_settings_interface():
 
 	content.add_child(HSeparator.new())
 
-	# Preview button.
+
+	# =================================
+	# TEST SOUND BUTTON
+	# =================================
+
 	var preview := make_button(
 		"TEST SOUND",
 		false
 	)
 
 	preview.custom_minimum_size = (
-		Vector2(0.0, 34.0)
+		Vector2(0.0, 40.0)
 	)
 
 	content.add_child(preview)
@@ -1208,7 +1492,11 @@ func create_settings_interface():
 		_test_sound
 	)
 
-	# Reset and Apply buttons.
+
+	# =================================
+	# RESET AND SAVE BUTTONS
+	# =================================
+
 	var buttons := HBoxContainer.new()
 
 	buttons.add_theme_constant_override(
@@ -1228,7 +1516,7 @@ func create_settings_interface():
 	)
 
 	reset.custom_minimum_size = (
-		Vector2(0.0, 40.0)
+		Vector2(0.0, 42.0)
 	)
 
 	buttons.add_child(reset)
@@ -1247,7 +1535,7 @@ func create_settings_interface():
 	)
 
 	apply.custom_minimum_size = (
-		Vector2(0.0, 40.0)
+		Vector2(0.0, 42.0)
 	)
 
 	buttons.add_child(apply)
@@ -1257,7 +1545,7 @@ func create_settings_interface():
 	)
 
 	var hint := make_label(
-		"F10 - Close Settings",
+		"ESC / F10 - Close Settings",
 		11,
 		MUTED
 	)
@@ -1330,7 +1618,8 @@ func create_volume_row(
 
 	slider.step = 0.05
 
-	slider.custom_minimum_size.y = 20.0
+	# Larger touch area for mobile.
+	slider.custom_minimum_size.y = 30.0
 
 	slider.size_flags_horizontal = (
 		Control.SIZE_EXPAND_FILL
@@ -1346,19 +1635,40 @@ func create_volume_row(
 
 
 # =====================================
-# OPEN / CLOSE SETTINGS
+# OPEN AUDIO SETTINGS
 # =====================================
 
 func open_settings():
 
+	if not initialized:
+
+		return
+
 	if settings_open:
+
 		return
 
 	if int(main.state) not in [
 		STATE_MENU,
 		STATE_PAUSED
 	]:
+
 		return
+
+	# Prevent opening over authentication.
+	if is_instance_valid(main.milestone6):
+
+		if main.milestone6.modal.visible:
+
+			return
+
+		if main.milestone6.countdown:
+
+			return
+
+		if main.milestone6.library.library_open:
+
+			return
 
 	settings_open = true
 
@@ -1367,16 +1677,26 @@ func open_settings():
 	settings_overlay.show()
 
 
+# =====================================
+# CLOSE AUDIO SETTINGS
+# =====================================
+
 func close_settings():
 
 	if not settings_open:
+
 		return
 
 	settings_open = false
 
 	settings_overlay.hide()
 
-	sfx.save_audio_settings()
+	if is_instance_valid(sfx):
+
+		sfx.save_audio_settings()
+
+	# Milestone6Controller automatically
+	# returns to the Settings submenu.
 
 
 # =====================================
@@ -1387,6 +1707,12 @@ func _on_volume_changed(
 	value: float,
 	category: String
 ):
+
+	value = clampf(
+		value,
+		0.0,
+		1.0
+	)
 
 	match category:
 
@@ -1414,12 +1740,20 @@ func _on_volume_changed(
 		)
 
 
+# =====================================
+# REFRESH VOLUME SLIDERS
+# =====================================
+
 func refresh_sliders():
 
 	var values := {
+
 		"master": float(sfx.master_volume),
+
 		"music": float(sfx.music_volume),
+
 		"effects": float(sfx.effects_volume),
+
 		"interface": float(sfx.interface_volume)
 	}
 
@@ -1427,8 +1761,10 @@ func refresh_sliders():
 
 		if volume_sliders.has(category):
 
-			var value: float = float(
-				values[category]
+			var value: float = clampf(
+				float(values[category]),
+				0.0,
+				1.0
 			)
 
 			volume_sliders[category].set_value_no_signal(
@@ -1440,6 +1776,10 @@ func refresh_sliders():
 				+ "%"
 			)
 
+
+# =====================================
+# RESET AUDIO SETTINGS
+# =====================================
 
 func reset_audio_settings():
 
@@ -1456,13 +1796,19 @@ func reset_audio_settings():
 	play_sound("click")
 
 
+# =====================================
+# TEST SOUND
+# =====================================
+
 func _test_sound():
+
+	unlock_audio()
 
 	play_sound("shoot")
 
 
 # =====================================
-# UI DESIGN HELPERS
+# LABEL DESIGN
 # =====================================
 
 func make_label(
@@ -1495,6 +1841,10 @@ func make_label(
 
 	return label
 
+
+# =====================================
+# BUTTON DESIGN
+# =====================================
 
 func make_button(
 	button_text: String,
@@ -1533,6 +1883,7 @@ func make_button(
 
 	button.add_theme_stylebox_override(
 		"normal",
+
 		make_style(
 			normal_color,
 			Color("#4F9BBB"),
@@ -1543,6 +1894,7 @@ func make_button(
 
 	button.add_theme_stylebox_override(
 		"hover",
+
 		make_style(
 			Color("#237CA0"),
 			Color("#78E6FF"),
@@ -1553,6 +1905,7 @@ func make_button(
 
 	button.add_theme_stylebox_override(
 		"pressed",
+
 		make_style(
 			Color("#103B53"),
 			Color("#78E6FF"),
@@ -1563,6 +1916,10 @@ func make_button(
 
 	return button
 
+
+# =====================================
+# STYLE BOX
+# =====================================
 
 func make_style(
 	background_color: Color,

@@ -1,3 +1,4 @@
+
 extends Node
 
 # =====================================
@@ -162,7 +163,7 @@ func _initialize():
 	initialized = true
 
 	print(
-		"Polished Game Over screen initialized successfully"
+		"Milestone 6 Game Over screen initialized successfully"
 	)
 
 
@@ -179,8 +180,11 @@ func _process(delta: float):
 		main.get("state")
 	)
 
-	# Count survival time during gameplay only.
-	if current_state == STATE_PLAYING:
+	# Count survival time during active gameplay.
+	if (
+		current_state == STATE_PLAYING
+		and not get_tree().paused
+	):
 
 		survival_time += delta
 
@@ -199,6 +203,23 @@ func _process(delta: float):
 
 
 # =====================================
+# MILESTONE 6 INPUT PROTECTION
+# =====================================
+
+func interface_is_blocked() -> bool:
+
+	if not is_instance_valid(main):
+
+		return false
+
+	if is_instance_valid(main.milestone6):
+
+		return main.milestone6.blocks_game_input()
+
+	return false
+
+
+# =====================================
 # KEYBOARD INPUT
 # =====================================
 
@@ -210,9 +231,15 @@ func _input(event):
 	if not screen_displayed:
 		return
 
+	# Prevent conflicts with Milestone 6 interfaces.
+	if interface_is_blocked():
+
+		return
+
 	if event is InputEventKey:
 
 		if not event.pressed or event.echo:
+
 			return
 
 		# ESC cancels the confirmation.
@@ -384,7 +411,26 @@ func create_game_over_screen():
 	create_action_buttons()
 	create_footer()
 
+	# Automatically resize when Milestone 6 adds
+	# the cloud status and leaderboard buttons.
+	content.minimum_size_changed.connect(
+		_on_content_size_changed
+	)
+
 	overlay.hide()
+
+
+# =====================================
+# DYNAMIC CONTENT RESIZING
+# =====================================
+
+func _on_content_size_changed():
+
+	if not screen_displayed:
+
+		return
+
+	call_deferred("update_panel_scale")
 
 
 # =====================================
@@ -850,7 +896,7 @@ func create_exit_confirmation():
 
 	var message_text := (
 		"Are you sure you want to exit?\n"
-		+ "Your best score will be saved."
+		+ "Your best score will be saved locally."
 	)
 
 	if OS.has_feature("web"):
@@ -969,6 +1015,11 @@ func create_exit_confirmation():
 
 func show_game_over():
 
+	# Prevent the screen from being generated twice.
+	if screen_displayed:
+
+		return
+
 	screen_displayed = true
 
 	confirmation_open = false
@@ -1027,6 +1078,9 @@ func show_game_over():
 
 	overlay.show()
 
+	# Milestone6Controller handles cloud submission.
+	# Do not submit the same game result here.
+
 	_prepare_entrance(final_score)
 
 
@@ -1040,10 +1094,15 @@ func _prepare_entrance(final_score: int):
 	await get_tree().process_frame
 
 	if not is_inside_tree():
+
 		return
 
 	if confirmation_open:
-		final_score_label.text = str(final_score).pad_zeros(4)
+
+		final_score_label.text = str(
+			final_score
+		).pad_zeros(4)
+
 		return
 
 	update_panel_scale()
@@ -1055,7 +1114,8 @@ func _prepare_entrance(final_score: int):
 
 func update_panel_scale():
 
-	if panel == null:
+	if not is_instance_valid(panel):
+
 		return
 
 	var screen_size := (
@@ -1084,7 +1144,10 @@ func update_panel_scale():
 
 	var fit_scale := minf(
 		1.0,
-		minf(horizontal_scale, vertical_scale)
+		minf(
+			horizontal_scale,
+			vertical_scale
+		)
 	)
 
 	target_panel_scale = Vector2(
@@ -1100,12 +1163,17 @@ func update_panel_scale():
 func _on_viewport_resized():
 
 	if not initialized:
+
 		return
 
 	if not screen_displayed:
+
 		return
 
-	if entrance_tween != null and entrance_tween.is_valid():
+	if (
+		entrance_tween != null
+		and entrance_tween.is_valid()
+	):
 
 		entrance_tween.kill()
 
@@ -1123,6 +1191,7 @@ func _on_viewport_resized():
 func update_confirmation_scale():
 
 	if not confirmation_open:
+
 		return
 
 	var screen_size := (
@@ -1165,7 +1234,10 @@ func update_confirmation_scale():
 
 func play_entrance_animation():
 
-	if entrance_tween != null and entrance_tween.is_valid():
+	if (
+		entrance_tween != null
+		and entrance_tween.is_valid()
+	):
 
 		entrance_tween.kill()
 
@@ -1212,7 +1284,10 @@ func play_entrance_animation():
 
 func animate_final_score(final_score: int):
 
-	if score_tween != null and score_tween.is_valid():
+	if (
+		score_tween != null
+		and score_tween.is_valid()
+	):
 
 		score_tween.kill()
 
@@ -1248,13 +1323,19 @@ func _set_displayed_score(value: float):
 func _on_play_again():
 
 	if confirmation_open or navigation_pending:
+
+		return
+
+	if interface_is_blocked():
+
 		return
 
 	navigation_pending = true
 
 	main.save_settings()
 
-	# Use the existing restart system.
+	# The updated Main script handles the
+	# new mission countdown after restarting.
 	main._restart_game()
 
 
@@ -1265,11 +1346,19 @@ func _on_play_again():
 func _on_main_menu():
 
 	if confirmation_open or navigation_pending:
+
+		return
+
+	if interface_is_blocked():
+
 		return
 
 	navigation_pending = true
 
 	main.save_settings()
+
+	# SupabaseManager Autoload preserves
+	# the player's current authenticated session.
 
 	get_tree().paused = false
 
@@ -1283,26 +1372,32 @@ func _on_main_menu():
 func _on_exit():
 
 	if confirmation_open or navigation_pending:
+
+		return
+
+	if interface_is_blocked():
+
 		return
 
 	confirmation_open = true
 
 	# Stop any unfinished entrance animation.
-	if entrance_tween != null and entrance_tween.is_valid():
+	if (
+		entrance_tween != null
+		and entrance_tween.is_valid()
+	):
 
 		entrance_tween.kill()
 
 	overlay.modulate.a = 1.0
 
-	# IMPORTANT:
 	# Completely hide the results panel.
-	# Hidden controls cannot intercept mouse clicks.
 	results_center.hide()
 
 	# Darken the background slightly.
 	dim_background.color.a = 0.82
 
-	# Show our independent confirmation.
+	# Show the independent confirmation.
 	confirmation_center.show()
 
 	cancel_button.disabled = false
@@ -1321,9 +1416,11 @@ func _prepare_confirmation():
 	await get_tree().process_frame
 
 	if not is_inside_tree():
+
 		return
 
 	if not confirmation_open:
+
 		return
 
 	update_confirmation_scale()
@@ -1338,6 +1435,11 @@ func _prepare_confirmation():
 func _cancel_exit():
 
 	if not confirmation_open or navigation_pending:
+
+		return
+
+	if interface_is_blocked():
+
 		return
 
 	confirmation_open = false
@@ -1378,12 +1480,19 @@ func _cancel_exit():
 func _confirm_exit():
 
 	if not confirmation_open or navigation_pending:
+
+		return
+
+	if interface_is_blocked():
+
 		return
 
 	navigation_pending = true
+
 	confirmation_open = false
 
 	cancel_button.disabled = true
+
 	confirm_exit_button.disabled = true
 
 	main.save_settings()
@@ -1410,6 +1519,7 @@ func _confirm_exit():
 func restore_game_over_screen():
 
 	if int(main.get("state")) != STATE_GAME_OVER:
+
 		return
 
 	confirmation_open = false
@@ -1551,6 +1661,7 @@ func make_button(
 
 	button.add_theme_stylebox_override(
 		"normal",
+
 		make_style(
 			background_color,
 			border_color,
@@ -1561,6 +1672,7 @@ func make_button(
 
 	button.add_theme_stylebox_override(
 		"hover",
+
 		make_style(
 			hover_color,
 			border_color.lightened(0.25),
@@ -1571,6 +1683,7 @@ func make_button(
 
 	button.add_theme_stylebox_override(
 		"pressed",
+
 		make_style(
 			background_color.darkened(0.25),
 			border_color,

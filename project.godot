@@ -19,6 +19,10 @@ config/icon="res://icon.svg"
 
 general/default_playback_type.web=0
 
+[autoload]
+
+SupabaseManager="*uid://ca5t2grvce5f8"
+
 [display]
 
 window/size/viewport_width=1920
