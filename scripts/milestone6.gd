@@ -131,7 +131,12 @@ func _process(delta: float) -> void:
 			account.show()
 			leaderboard_button.show()
 			history_button.visible = db.has_identity() and not db.guest
-			main.menu_info.hide()
+			main.menu_info.text = "HOW TO PLAY — PC\nWASD / Arrow Keys — Move\nHold Left Mouse — Steer\nSPACE — Shoot\nESC — Pause"
+			main.menu_info.add_theme_font_size_override("font_size", 16)
+			main.menu_info.add_theme_color_override("font_color", Color("#B5D3E5"))
+			main.menu_info.add_theme_constant_override("line_spacing", 5)
+			main.menu_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			main.menu_info.show()
 		elif state == 2:
 			account.hide()
 			leaderboard_button.hide()
