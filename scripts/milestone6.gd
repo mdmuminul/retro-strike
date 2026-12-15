@@ -23,6 +23,8 @@ var allow_resume: bool = false
 var match_id: String = ""
 var submitted: bool = false
 var result_label: Label
+var retry_cloud_button: Button
+var retry_in_progress: bool = false
 var previous_state: int = -1
 var time_played: float = 0.0
 var auth_name: LineEdit
@@ -149,11 +151,15 @@ func _process(delta: float) -> void:
 		if not is_instance_valid(result_label):
 			result_label = make_label("", 14)
 			results.content.add_child(result_label)
+			retry_cloud_button = make_button("RETRY CLOUD SAVE", false)
+			results.content.add_child(retry_cloud_button)
+			retry_cloud_button.hide()
+			retry_cloud_button.pressed.connect(retry_cloud_save)
 			var result_leaderboard := make_button("GLOBAL LEADERBOARD", false)
 			results.content.add_child(result_leaderboard)
 			result_leaderboard.pressed.connect(show_leaderboard)
 			results.update_panel_scale()
-		result_label.text = str(db.last_status.get(match_id,"SAVING RESULTS..."))
+		update_cloud_save_ui()
 	# Keep legacy entry points hidden, even if a manager updates them.
 	main.menu_sound_button.hide()
 	if is_instance_valid(audio_manager.settings_button):
@@ -171,10 +177,40 @@ func _process(delta: float) -> void:
 			on_focus_lost()
 		previous_hidden = hidden == true
 
-func on_save_status(id: String, message: String, _success: bool) -> void:
-	if id == match_id and is_instance_valid(result_label):
-		result_label.text = message
-		result_label.add_theme_color_override("font_color", Color("#63DBA5") if _success else Color("#FF8995"))
+func on_save_status(id: String, _message: String, _success: bool) -> void:
+	if id == match_id:
+		update_cloud_save_ui()
+
+func update_cloud_save_ui() -> void:
+	if not is_instance_valid(result_label) or not is_instance_valid(retry_cloud_button):
+		return
+	var status := str(db.last_status.get(match_id, "SAVING RESULTS..."))
+	var failed: bool = status.begins_with("SAVE FAILED") and db.pending.has(match_id)
+	var can_retry: bool = failed and db.has_identity() and not db.guest
+	var show_retry: bool = can_retry and not retry_in_progress
+	result_label.text = "RETRYING CLOUD SAVE..." if retry_in_progress else status
+	var status_color := Color("#D7F2FF")
+	if not retry_in_progress:
+		if failed:
+			status_color = Color("#FF8995")
+		elif not db.pending.has(match_id) and db.last_status.has(match_id):
+			status_color = Color("#63DBA5")
+	result_label.add_theme_color_override("font_color", status_color)
+	retry_cloud_button.disabled = db.busy or retry_in_progress
+	if retry_cloud_button.visible != show_retry:
+		retry_cloud_button.visible = show_retry
+		results.call_deferred("update_panel_scale")
+
+func retry_cloud_save() -> void:
+	if retry_in_progress or db.busy or db.guest or not db.has_identity():
+		return
+	if not db.pending.has(match_id):
+		return
+	retry_in_progress = true
+	update_cloud_save_ui()
+	await db.flush_pending()
+	retry_in_progress = false
+	update_cloud_save_ui()
 
 func on_focus_lost() -> void:
 	if main.state == 1:
@@ -400,7 +436,14 @@ func show_auth(register: bool) -> void:
 		return
 	open_modal("auth", "CREATE PILOT ACCOUNT" if register else "PILOT LOGIN")
 	auth_buttons.clear()
-	body.add_child(make_label("Join the mission. Compete worldwide." if register else "Welcome back, Pilot.", 13))
+	var welcome := make_label("JOIN THE MISSION" if register else "WELCOME BACK, PILOT", 26)
+	welcome.add_theme_color_override("font_color", Color("#9EEAFF"))
+	welcome.add_theme_color_override("font_shadow_color", Color("#236C91"))
+	welcome.add_theme_constant_override("shadow_offset_y", 2)
+	body.add_child(welcome)
+	var welcome_spacing := Control.new()
+	welcome_spacing.custom_minimum_size = Vector2(0, 6)
+	body.add_child(welcome_spacing)
 	if register:
 		auth_name = field("Pilot name (public display name)")
 		auth_name.max_length = 50
@@ -441,8 +484,8 @@ func show_auth(register: bool) -> void:
 	exit_button.pressed.connect(show_auth_exit.bind(register))
 	auth_buttons.append(exit_button)
 	auth_buttons.append(add_action("GLOBAL LEADERBOARD", show_leaderboard.bind(show_auth.bind(register))))
-	body.add_child(make_label("Email stays private. Pilot names and scores may be publicly visible.", 12))
-	body.add_child(make_label("RETRO STRIKE | MILESTONE 6", 11))
+	if register:
+		body.add_child(make_label("Pilot names and scores are public.", 12))
 	resize_modal.call_deferred()
 
 func show_auth_exit(register: bool) -> void:
